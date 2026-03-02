@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GlucoVision v2.0 — Roadmap & Architecture</title>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#06080F;--surface:#0D1117;--surface2:#161B22;--surface3:#1C2333;
+  --border:#21262D;--border-hi:#30363D;
+  --text:#E6EDF3;--dim:#8B949E;--dimmer:#484F58;
+  --blue:#58A6FF;--green:#3FB950;--red:#F85149;--amber:#D29922;--purple:#BC8CFF;--cyan:#39D2C0;--pink:#F778BA;
+  --blue-bg:rgba(88,166,255,.08);--green-bg:rgba(63,185,80,.08);--purple-bg:rgba(188,140,255,.08);--amber-bg:rgba(210,153,34,.08);--red-bg:rgba(248,81,73,.06);--cyan-bg:rgba(57,210,192,.08);--pink-bg:rgba(247,120,186,.08);
+}
+body{font-family:'Outfit',sans-serif;background:var(--bg);color:var(--text);line-height:1.6;overflow-x:hidden}
+.bg-grid{position:fixed;inset:0;background-image:linear-gradient(rgba(255,255,255,.015) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.015) 1px,transparent 1px);background-size:64px 64px;pointer-events:none;z-index:0}
+.orb{position:fixed;border-radius:50%;filter:blur(120px);opacity:.06;pointer-events:none;z-index:0}
+.orb-1{width:600px;height:600px;background:var(--blue);top:-200px;right:10%}
+.orb-2{width:500px;height:500px;background:var(--purple);bottom:10%;left:-10%}
+.orb-3{width:400px;height:400px;background:var(--green);bottom:-100px;right:30%}
+.container{position:relative;z-index:1;max-width:1280px;margin:0 auto;padding:48px 24px 100px}
+
+/* Header */
+.hero{text-align:center;margin-bottom:72px}
+.hero .version{display:inline-flex;align-items:center;gap:8px;padding:6px 20px;background:var(--blue-bg);border:1px solid rgba(88,166,255,.2);border-radius:100px;font-size:13px;color:var(--blue);font-weight:600;margin-bottom:24px;letter-spacing:.5px}
+.hero h1{font-size:clamp(36px,5vw,64px);font-weight:900;letter-spacing:-2px;background:linear-gradient(135deg,#fff 0%,#8B949E 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:12px}
+.hero .sub{font-size:20px;color:var(--dim);max-width:700px;margin:0 auto 32px;font-weight:300}
+.hero .tags{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+.hero .tag{padding:5px 14px;border-radius:8px;font-size:12px;font-weight:600;letter-spacing:.3px;border:1px solid}
+.tag-blue{background:var(--blue-bg);color:var(--blue);border-color:rgba(88,166,255,.2)!important}
+.tag-green{background:var(--green-bg);color:var(--green);border-color:rgba(63,185,80,.2)!important}
+.tag-purple{background:var(--purple-bg);color:var(--purple);border-color:rgba(188,140,255,.2)!important}
+.tag-amber{background:var(--amber-bg);color:var(--amber);border-color:rgba(210,153,34,.2)!important}
+.tag-cyan{background:var(--cyan-bg);color:var(--cyan);border-color:rgba(57,210,192,.2)!important}
+.tag-pink{background:var(--pink-bg);color:var(--pink);border-color:rgba(247,120,186,.2)!important}
+
+/* Stats */
+.stats{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin-bottom:64px}
+.stat{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:20px;text-align:center;transition:all .2s}
+.stat:hover{border-color:var(--border-hi);transform:translateY(-2px)}
+.stat .n{font-size:28px;font-weight:800;font-family:'JetBrains Mono',monospace}
+.stat .l{font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:1px;margin-top:4px}
+
+/* Architecture Diagram */
+.arch{background:var(--surface);border:1px solid var(--border);border-radius:20px;padding:36px;margin-bottom:56px}
+.arch h2{font-size:24px;font-weight:700;margin-bottom:24px;display:flex;align-items:center;gap:10px}
+.arch-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.arch-col{background:var(--surface2);border:1px solid var(--border);border-radius:14px;padding:20px;transition:all .2s}
+.arch-col:hover{border-color:var(--blue);box-shadow:0 0 24px var(--blue-bg)}
+.arch-col h3{font-size:14px;font-weight:700;color:var(--blue);margin-bottom:12px;text-transform:uppercase;letter-spacing:.5px}
+.arch-col .item{font-size:13px;color:var(--dim);padding:4px 0;border-bottom:1px solid rgba(255,255,255,.03)}
+.arch-col .item:last-child{border:0}
+
+/* Phase sections */
+.phase{margin-bottom:48px}
+.phase-head{display:flex;align-items:center;gap:16px;margin-bottom:20px;padding-bottom:16px;border-bottom:1px solid var(--border)}
+.phase-icon{width:56px;height:56px;border-radius:16px;display:flex;align-items:center;justify-content:center;font-size:26px;flex-shrink:0}
+.p1 .phase-icon{background:var(--blue-bg);border:1px solid rgba(88,166,255,.25)}
+.p2 .phase-icon{background:var(--green-bg);border:1px solid rgba(63,185,80,.25)}
+.p3 .phase-icon{background:var(--purple-bg);border:1px solid rgba(188,140,255,.25)}
+.p4 .phase-icon{background:var(--cyan-bg);border:1px solid rgba(57,210,192,.25)}
+.p5 .phase-icon{background:var(--amber-bg);border:1px solid rgba(210,153,34,.25)}
+.p6 .phase-icon{background:var(--pink-bg);border:1px solid rgba(247,120,186,.25)}
+.phase-info h2{font-size:22px;font-weight:700;margin-bottom:2px}
+.phase-info .meta{font-size:14px;color:var(--dim)}
+.phase-badge{margin-left:auto;padding:4px 14px;border-radius:100px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px}
+.p1 .phase-badge{background:var(--blue-bg);color:var(--blue)}
+.p2 .phase-badge{background:var(--green-bg);color:var(--green)}
+.p3 .phase-badge{background:var(--purple-bg);color:var(--purple)}
+.p4 .phase-badge{background:var(--cyan-bg);color:var(--cyan)}
+.p5 .phase-badge{background:var(--amber-bg);color:var(--amber)}
+.p6 .phase-badge{background:var(--pink-bg);color:var(--pink)}
+
+.tasks{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
+.task{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px 18px;transition:all .15s;display:flex;flex-direction:column;gap:6px}
+.task:hover{border-color:var(--border-hi);background:var(--surface2);transform:translateY(-1px)}
+.task-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.task-name{font-weight:600;font-size:14px;line-height:1.4}
+.task-hrs{font-size:11px;color:var(--dim);background:rgba(255,255,255,.04);padding:2px 8px;border-radius:6px;white-space:nowrap;flex-shrink:0;font-family:'JetBrains Mono',monospace}
+.task-desc{font-size:12px;color:var(--dim);line-height:1.5}
+.task-pr{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-top:2px}
+.pr-p0{color:var(--red)}.pr-p1{color:var(--amber)}.pr-p2{color:var(--cyan)}
+.new-badge{display:inline-block;padding:1px 6px;border-radius:4px;font-size:9px;font-weight:700;background:var(--green-bg);color:var(--green);border:1px solid rgba(63,185,80,.3);margin-left:6px;vertical-align:middle}
+
+/* Connector */
+.connector{display:flex;justify-content:center;padding:8px 0}
+.connector .line{width:2px;height:28px;background:linear-gradient(to bottom,var(--border),transparent)}
+
+/* Model comparison */
+.models{background:var(--surface);border:1px solid var(--border);border-radius:20px;padding:36px;margin-top:56px;margin-bottom:56px}
+.models h2{font-size:22px;font-weight:700;margin-bottom:24px;display:flex;align-items:center;gap:10px}
+.model-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.model-card{background:var(--surface2);border:1px solid var(--border);border-radius:14px;padding:24px;transition:all .2s;position:relative}
+.model-card:hover{border-color:var(--purple);box-shadow:0 0 20px var(--purple-bg)}
+.model-card .tier{position:absolute;top:16px;right:16px;font-size:10px;font-weight:700;padding:3px 10px;border-radius:6px;text-transform:uppercase;letter-spacing:.5px}
+.tier-1{background:var(--green-bg);color:var(--green);border:1px solid rgba(63,185,80,.3)}
+.tier-2{background:var(--amber-bg);color:var(--amber);border:1px solid rgba(210,153,34,.3)}
+.tier-3{background:var(--purple-bg);color:var(--purple);border:1px solid rgba(188,140,255,.3)}
+.model-card h3{font-size:16px;font-weight:700;margin-bottom:8px}
+.model-card .source{font-size:11px;color:var(--dim);margin-bottom:12px;font-family:'JetBrains Mono',monospace}
+.model-card p{font-size:13px;color:var(--dim);line-height:1.5;margin-bottom:12px}
+.model-card .specs{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.model-card .spec{font-size:11px;color:var(--dimmer)}
+.model-card .spec b{color:var(--text);font-weight:600}
+
+/* Deliverables */
+.deliverables{background:var(--surface);border:1px solid var(--border);border-radius:20px;padding:36px;margin-top:56px}
+.deliverables h2{font-size:22px;font-weight:700;margin-bottom:24px}
+.chart-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.chart-card{background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:18px;transition:all .2s}
+.chart-card:hover{border-color:var(--green);box-shadow:0 0 16px var(--green-bg)}
+.chart-card .emoji{font-size:24px;margin-bottom:8px;display:block}
+.chart-card h3{font-size:13px;font-weight:700;margin-bottom:4px}
+.chart-card p{font-size:11px;color:var(--dim);line-height:1.4}
+
+.footer{text-align:center;margin-top:72px;padding-top:32px;border-top:1px solid var(--border);color:var(--dimmer);font-size:13px}
+
+@media(max-width:900px){.stats{grid-template-columns:repeat(3,1fr)}.arch-grid{grid-template-columns:repeat(2,1fr)}.tasks{grid-template-columns:1fr}.model-grid{grid-template-columns:1fr}.chart-grid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:600px){.stats{grid-template-columns:repeat(2,1fr)}.chart-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="bg-grid"></div>
+<div class="orb orb-1"></div><div class="orb orb-2"></div><div class="orb orb-3"></div>
+
+<div class="container">
+<div class="hero">
+  <div class="version">🩸 GLUCOVISION v2.0</div>
+  <h1>Implementation Roadmap</h1>
+  <p>A next-generation Nightscout alternative with AI-powered predictions, beautiful analytics, and smart pump settings optimization.</p>
+  <div class="tags">
+    <span class="tag tag-blue">Tandem t:slim X2</span>
+    <span class="tag tag-green">ML Glucose Prediction</span>
+    <span class="tag tag-purple">AI Carb Estimation</span>
+    <span class="tag tag-amber">Settings Advisor</span>
+    <span class="tag tag-cyan">Azure Cloud</span>
+    <span class="tag tag-pink">Mobile-First</span>
+  </div>
+</div>
+
+<div class="stats">
+  <div class="stat"><div class="n" style="color:var(--blue)">6</div><div class="l">Phases</div></div>
+  <div class="stat"><div class="n" style="color:var(--green)">12</div><div class="l">Weeks</div></div>
+  <div class="stat"><div class="n" style="color:var(--purple)">~200</div><div class="l">Est. Hours</div></div>
+  <div class="stat"><div class="n" style="color:var(--amber)">12</div><div class="l">Charts</div></div>
+  <div class="stat"><div class="n" style="color:var(--cyan)">3</div><div class="l">ML Models</div></div>
+  <div class="stat"><div class="n" style="color:var(--pink)">30+</div><div class="l">Metrics</div></div>
+</div>
+
+<!-- Architecture -->
+<div class="arch">
+  <h2>🏗️ System Architecture</h2>
+  <div class="arch-grid">
+    <div class="arch-col">
+      <h3>⚛️ Frontend</h3>
+      <div class="item">React 18 + TypeScript</div>
+      <div class="item">Vite + Tailwind + shadcn/ui</div>
+      <div class="item">Recharts + D3.js</div>
+      <div class="item">WebSocket (live data)</div>
+      <div class="item">PWA + Mobile Camera</div>
+    </div>
+    <div class="arch-col">
+      <h3>⚙️ Backend</h3>
+      <div class="item">Python FastAPI</div>
+      <div class="item">SQLite + Pandas</div>
+      <div class="item">tconnectsync (Tandem)</div>
+      <div class="item">Nightscout API compat</div>
+      <div class="item">WebSocket broadcast</div>
+    </div>
+    <div class="arch-col">
+      <h3>🧠 ML Engine</h3>
+      <div class="item">Gluformer-tiny (Transformer)</div>
+      <div class="item">GluPredKit framework</div>
+      <div class="item">LSTM + Ridge fallback</div>
+      <div class="item">Claude Vision (meals)</div>
+      <div class="item">Anomaly detection</div>
+    </div>
+    <div class="arch-col">
+      <h3>☁️ Azure Cloud</h3>
+      <div class="item">Blob Storage (backup)</div>
+      <div class="item">Azure Functions (pred.)</div>
+      <div class="item">Table Storage (sync)</div>
+      <div class="item">HTTP triggers</div>
+      <div class="item">Optional: CosmosDB</div>
+    </div>
+  </div>
+</div>
+
+<!-- PHASE 1 -->
+<div class="phase p1">
+  <div class="phase-head">
+    <div class="phase-icon">🔍</div>
+    <div class="phase-info"><h2>Phase 1 — Data Foundation</h2><div class="meta">Week 1-2 · ~28 hours · Discovery, Parsing, Storage, Scaffolding</div></div>
+    <div class="phase-badge">Foundation</div>
+  </div>
+  <div class="tasks">
+    <div class="task"><div class="task-top"><div class="task-name">CSV Discovery Engine</div><div class="task-hrs">4h</div></div><div class="task-desc">Auto-detect source (Tandem, Dexcom, Libre, xDrip+, Nightscout export), column types, date ranges, sampling frequency.</div><div class="task-pr pr-p0">● P0</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">Universal Multi-Format Parser</div><div class="task-hrs">8h</div></div><div class="task-desc">Parse Tandem t:connect CSV, Dexcom Clarity, FreeStyle Libre, xDrip+, Nightscout exports. Handle Hebrew encodings, metadata rows, multiple date formats.</div><div class="task-pr pr-p0">● P0</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">SQLite Schema + Migrations</div><div class="task-hrs">4h</div></div><div class="task-desc">Normalized schema: glucose_readings, insulin_events, carb_events, pump_events, profiles. Proper indexes for time-range queries.</div><div class="task-pr pr-p0">● P0</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">React + FastAPI Scaffold</div><div class="task-hrs">4h</div></div><div class="task-desc">Vite/React/TS/Tailwind frontend + FastAPI backend + WebSocket + CORS. Dark theme system. shadcn/ui components.</div><div class="task-pr pr-p0">● P0</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">Tandem t:slim Integration <span class="new-badge">NEW</span></div><div class="task-hrs">6h</div></div><div class="task-desc">Integrate tconnectsync to pull basal, bolus, Control-IQ events, profiles from Tandem Source API. Auto-sync every 5 min.</div><div class="task-pr pr-p0">● P0</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">Nightscout API Bridge <span class="new-badge">NEW</span></div><div class="task-hrs">4h</div></div><div class="task-desc">Pull data from existing Nightscout via REST API (/entries, /treatments, /profile). Fallback data source option.</div><div class="task-pr pr-p1">● P1</div></div>
+  </div>
+</div>
+<div class="connector"><div class="line"></div></div>
+
+<!-- PHASE 2 -->
+<div class="phase p2">
+  <div class="phase-head">
+    <div class="phase-icon">📊</div>
+    <div class="phase-info"><h2>Phase 2 — Core Analytics & All Metrics</h2><div class="meta">Week 3-4 · ~38 hours · Full Nightscout Metric Parity + Extensions</div></div>
+    <div class="phase-badge">Analytics</div>
+  </div>
+  <div class="tasks">
+    <div class="task"><div class="task-top"><div class="task-name">Complete Nightscout Metric Parity</div><div class="task-hrs">8h</div></div><div class="task-desc">TIR/TBR/TAR (5-zone), GMI, eA1C, Mean, Median, SD, CV, Sensor Usage, Reading Count, Daily Insulin/Carb totals, Basal/Bolus ratio.</div><div class="task-pr pr-p0">● P0</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">Extended Metrics <span class="new-badge">NEW</span></div><div class="task-hrs">6h</div></div><div class="task-desc">GRI (Klonoff 2023), MAGE, LBGI/HBGI, ADRR, MODD, CONGA, J-Index, Time in Tight Range (70-140). All formulas from published papers.</div><div class="task-pr pr-p1">● P1</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">IOB + COB Modeling <span class="new-badge">NEW</span></div><div class="task-hrs">6h</div></div><div class="task-desc">Insulin-on-Board using OpenAPS oref0 exponential model. Carbs-on-Board with absorption curves. Real-time calculation.</div><div class="task-pr pr-p0">● P0</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">AGP Report Engine</div><div class="task-hrs">6h</div></div><div class="task-desc">Clinical-standard AGP: 14-day median + IQR + 10/90 percentile bands. Match IDC format exactly.</div><div class="task-pr pr-p0">● P0</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">Dashboard + Key Charts</div><div class="task-hrs">8h</div></div><div class="task-desc">Metric cards with trend arrows, TIR donut, AGP chart, spaghetti plot, glucose sparkline. Beautiful dark-mode design.</div><div class="task-pr pr-p0">● P0</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">Control-IQ Analysis <span class="new-badge">NEW</span></div><div class="task-hrs">4h</div></div><div class="task-desc">Track auto-corrections, auto-suspends, temp basals from Control-IQ. How much is the algorithm helping?</div><div class="task-pr pr-p1">● P1</div></div>
+  </div>
+</div>
+<div class="connector"><div class="line"></div></div>
+
+<!-- PHASE 3 -->
+<div class="phase p3">
+  <div class="phase-head">
+    <div class="phase-icon">🧠</div>
+    <div class="phase-info"><h2>Phase 3 — ML Prediction Engine</h2><div class="meta">Week 5-6 · ~34 hours · Glucose Forecasting + Anomaly Detection</div></div>
+    <div class="phase-badge">Intelligence</div>
+  </div>
+  <div class="tasks">
+    <div class="task"><div class="task-top"><div class="task-name">Ridge + Random Forest Baseline <span class="new-badge">NEW</span></div><div class="task-hrs">4h</div></div><div class="task-desc">Lightweight prediction models. Features: last 12 BG readings, rate of change, IOB, COB, time-of-day. Runs on any CPU.</div><div class="task-pr pr-p0">● P0</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">LSTM Predictor <span class="new-badge">NEW</span></div><div class="task-hrs">6h</div></div><div class="task-desc">2-layer LSTM with 64 units. Train on user's data with transfer learning. 15/60/180 min horizons. GluPredKit integration.</div><div class="task-pr pr-p1">● P1</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">Gluformer-tiny Integration <span class="new-badge">NEW</span></div><div class="task-hrs">6h</div></div><div class="task-desc">Transformer model from HuggingFace. Uncertainty quantification. 60-min predictions. ~2-4GB RAM, no GPU needed.</div><div class="task-pr pr-p1">● P1</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">Prediction Ensemble + UI <span class="new-badge">NEW</span></div><div class="task-hrs">6h</div></div><div class="task-desc">Weighted ensemble of all models. Confidence bands. Prediction chart with 15/60/180 min horizons. Color-coded risk zones.</div><div class="task-pr pr-p0">● P0</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">Anomaly + Root Cause Detection <span class="new-badge">NEW</span></div><div class="task-hrs">8h</div></div><div class="task-desc">Detect unannounced meals, root-cause hypers (missed bolus, site degradation, dawn phenomenon) and hypos (stacking, basal too high).</div><div class="task-pr pr-p0">● P0</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">Azure Functions Deployment <span class="new-badge">NEW</span></div><div class="task-hrs">4h</div></div><div class="task-desc">Deploy prediction + meal analysis as serverless Azure Functions. For users who can't run models locally. ~$0.20/mo.</div><div class="task-pr pr-p2">● P2</div></div>
+  </div>
+</div>
+<div class="connector"><div class="line"></div></div>
+
+<!-- PHASE 4 -->
+<div class="phase p4">
+  <div class="phase-head">
+    <div class="phase-icon">📱</div>
+    <div class="phase-info"><h2>Phase 4 — Live View + Meal Camera</h2><div class="meta">Week 7-8 · ~32 hours · Real-Time Dashboard + Food AI</div></div>
+    <div class="phase-badge">Live</div>
+  </div>
+  <div class="tasks">
+    <div class="task"><div class="task-top"><div class="task-name">Live Glucose View <span class="new-badge">NEW</span></div><div class="task-hrs">8h</div></div><div class="task-desc">AndroidAPS-style dashboard: current BG + trend arrow + IOB bar + COB bar + basal rate + 60-min prediction band. WebSocket updates.</div><div class="task-pr pr-p0">● P0</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">Meal Photo → Carb Estimation <span class="new-badge">NEW</span></div><div class="task-hrs">8h</div></div><div class="task-desc">Camera capture on mobile → Vision AI (Claude/GPT-4o) → Identify foods → Estimate carbs per item → Log to system.</div><div class="task-pr pr-p1">● P1</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">Meal Logging & History</div><div class="task-hrs">4h</div></div><div class="task-desc">Manual carb entry + photo log + auto-detected meals. History view with meal-to-BG correlation charts.</div><div class="task-pr pr-p1">● P1</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">Mobile Responsive + PWA <span class="new-badge">NEW</span></div><div class="task-hrs">8h</div></div><div class="task-desc">Full responsive design. Bottom nav on mobile. Touch-friendly charts. Add to Home Screen. Offline capability via service worker.</div><div class="task-pr pr-p0">● P0</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">Azure Blob Sync <span class="new-badge">NEW</span></div><div class="task-hrs">4h</div></div><div class="task-desc">Automatic backup of all data to Azure Blob Storage. Multi-device sync via shared storage. Encrypted at rest.</div><div class="task-pr pr-p2">● P2</div></div>
+  </div>
+</div>
+<div class="connector"><div class="line"></div></div>
+
+<!-- PHASE 5 -->
+<div class="phase p5">
+  <div class="phase-head">
+    <div class="phase-icon">⚙️</div>
+    <div class="phase-info"><h2>Phase 5 — Settings Advisor + Patterns</h2><div class="meta">Week 9-10 · ~30 hours · Pump Optimization + Advanced Patterns</div></div>
+    <div class="phase-badge">Optimization</div>
+  </div>
+  <div class="tasks">
+    <div class="task"><div class="task-top"><div class="task-name">IC Ratio Analyzer <span class="new-badge">NEW</span></div><div class="task-hrs">6h</div></div><div class="task-desc">Analyze post-meal BG by time of day. Suggest IC changes by meal period. Based on Walsh's "Pumping Insulin" methodology.</div><div class="task-pr pr-p1">● P1</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">ISF Analyzer <span class="new-badge">NEW</span></div><div class="task-hrs">4h</div></div><div class="task-desc">Find correction-only boluses. Calculate actual BG drop per unit. Compare to current ISF. 1800 rule validation.</div><div class="task-pr pr-p1">● P1</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">Basal Rate Optimizer <span class="new-badge">NEW</span></div><div class="task-hrs">6h</div></div><div class="task-desc">Find fasting periods. Track BG drift. Suggest hourly basal changes. Based on OpenAPS autotune methodology.</div><div class="task-pr pr-p1">● P1</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">Pattern Detection Engine</div><div class="task-hrs">6h</div></div><div class="task-desc">Dawn phenomenon, post-meal spikes, nocturnal hypos, insulin stacking, rebound highs, day-of-week patterns, site degradation.</div><div class="task-pr pr-p0">● P0</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">AI Insight Generator</div><div class="task-hrs">4h</div></div><div class="task-desc">Plain English summaries: "Your morning TIR improved 12% this week" + actionable suggestions. Weekly digest email option.</div><div class="task-pr pr-p2">● P2</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">Settings Advisor UI <span class="new-badge">NEW</span></div><div class="task-hrs">4h</div></div><div class="task-desc">Beautiful comparison view: current vs suggested settings. Confidence indicators. Evidence explanations. Safety warnings.</div><div class="task-pr pr-p1">● P1</div></div>
+  </div>
+</div>
+<div class="connector"><div class="line"></div></div>
+
+<!-- PHASE 6 -->
+<div class="phase p6">
+  <div class="phase-head">
+    <div class="phase-icon">✨</div>
+    <div class="phase-info"><h2>Phase 6 — Polish & Reports</h2><div class="meta">Week 11-12 · ~24 hours · Advanced Charts, PDF Reports, Final Polish</div></div>
+    <div class="phase-badge">Polish</div>
+  </div>
+  <div class="tasks">
+    <div class="task"><div class="task-top"><div class="task-name">Heatmap Calendar</div><div class="task-hrs">4h</div></div><div class="task-desc">GitHub-style contribution grid. Each day color-coded by TIR. Hover for daily summary. Click to drill into day view.</div><div class="task-pr pr-p1">● P1</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">Box Plot + Distribution Charts</div><div class="task-hrs">4h</div></div><div class="task-desc">24 box plots by hour. Glucose distribution histograms. Weekly comparison cards with improvement/decline indicators.</div><div class="task-pr pr-p1">● P1</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">PDF Report Generator</div><div class="task-hrs">6h</div></div><div class="task-desc">One-click PDF: AGP + all metrics + patterns + predictions + settings advice. Formatted for endocrinologist visits.</div><div class="task-pr pr-p1">● P1</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">Dark/Light Theme + Animations</div><div class="task-hrs">4h</div></div><div class="task-desc">Full theme system with smooth toggle. Animated glucose traces, IOB decay curves, prediction band "breathing" effect.</div><div class="task-pr pr-p2">● P2</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">Onboarding Wizard</div><div class="task-hrs">4h</div></div><div class="task-desc">First-time setup: choose data source (CSV/Tandem/Nightscout), enter pump settings, configure prediction models, Azure setup.</div><div class="task-pr pr-p1">● P1</div></div>
+    <div class="task"><div class="task-top"><div class="task-name">Testing + Documentation</div><div class="task-hrs">4h</div></div><div class="task-desc">Unit tests for all metric calculations. Cross-validation against Nightscout/Tidepool numbers. README + setup guide.</div><div class="task-pr pr-p0">● P0</div></div>
+  </div>
+</div>
+
+<!-- ML Model Comparison -->
+<div class="models">
+  <h2>🧠 Glucose Prediction Models — Hardware Requirements</h2>
+  <div class="model-grid">
+    <div class="model-card">
+      <div class="tier tier-1">Tier 1 — Any Laptop</div>
+      <h3>Ridge + Random Forest</h3>
+      <div class="source">scikit-learn</div>
+      <p>Lightweight models using recent BG values, IOB, COB, and time features. Fast and interpretable. Great baseline.</p>
+      <div class="specs">
+        <div class="spec"><b>RAM:</b> &lt;100 MB</div>
+        <div class="spec"><b>GPU:</b> Not needed</div>
+        <div class="spec"><b>Inference:</b> &lt;1 sec</div>
+        <div class="spec"><b>RMSE @30m:</b> ~18-22</div>
+        <div class="spec"><b>Horizons:</b> 15/30/60 min</div>
+        <div class="spec"><b>Training:</b> Minutes</div>
+      </div>
+    </div>
+    <div class="model-card">
+      <div class="tier tier-2">Tier 2 — 8GB+ RAM</div>
+      <h3>LSTM via GluPredKit</h3>
+      <div class="source">pip install glupredkit</div>
+      <p>2-layer LSTM trained on user data with transfer learning. Standardized framework with Nightscout/OpenAPS parsers built in.</p>
+      <div class="specs">
+        <div class="spec"><b>RAM:</b> 1-2 GB</div>
+        <div class="spec"><b>GPU:</b> Optional</div>
+        <div class="spec"><b>Inference:</b> 2-5 sec</div>
+        <div class="spec"><b>RMSE @30m:</b> ~15-19</div>
+        <div class="spec"><b>Horizons:</b> 15/30/60/180</div>
+        <div class="spec"><b>Training:</b> 10-30 min</div>
+      </div>
+    </div>
+    <div class="model-card">
+      <div class="tier tier-3">Tier 3 — 8GB+ RAM</div>
+      <h3>Gluformer-tiny</h3>
+      <div class="source">njeffrie/Gluformer-tiny</div>
+      <p>Transformer with uncertainty quantification. Models glucose trajectories as mixture distributions. State-of-the-art accuracy.</p>
+      <div class="specs">
+        <div class="spec"><b>RAM:</b> 2-4 GB</div>
+        <div class="spec"><b>GPU:</b> Not needed (tiny)</div>
+        <div class="spec"><b>Inference:</b> 5-10 sec</div>
+        <div class="spec"><b>RMSE @30m:</b> ~14-17</div>
+        <div class="spec"><b>Horizons:</b> 60 min</div>
+        <div class="spec"><b>Confidence:</b> Yes (log_var)</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Deliverables -->
+<div class="deliverables">
+  <h2>📈 All Visualization Deliverables</h2>
+  <div class="chart-grid">
+    <div class="chart-card"><span class="emoji">🎯</span><h3>Dashboard Overview</h3><p>Metric cards + TIR donut + sparklines + trend arrows</p></div>
+    <div class="chart-card"><span class="emoji">📡</span><h3>Live View</h3><p>Real-time BG + IOB + COB + basal + prediction band</p></div>
+    <div class="chart-card"><span class="emoji">📊</span><h3>AGP Chart</h3><p>Clinical standard: median + IQR + 10/90 percentiles</p></div>
+    <div class="chart-card"><span class="emoji">🍝</span><h3>Spaghetti Plot</h3><p>Daily traces overlaid, color-coded by TIR</p></div>
+    <div class="chart-card"><span class="emoji">🗓️</span><h3>Heatmap Calendar</h3><p>GitHub-style grid, daily TIR color gradient</p></div>
+    <div class="chart-card"><span class="emoji">🍩</span><h3>TIR Donut</h3><p>5-zone breakdown with percentages and hours</p></div>
+    <div class="chart-card"><span class="emoji">📦</span><h3>Box Plot by Hour</h3><p>24 distributions showing glucose per hour</p></div>
+    <div class="chart-card"><span class="emoji">🔮</span><h3>Prediction Chart</h3><p>ML forecasts with confidence bands at 15/60/180m</p></div>
+    <div class="chart-card"><span class="emoji">💉</span><h3>Insulin Timeline</h3><p>Injections + IOB decay curves + Control-IQ events</p></div>
+    <div class="chart-card"><span class="emoji">🔍</span><h3>Daily Detail</h3><p>Full day: glucose + insulin + carbs + IOB + COB</p></div>
+    <div class="chart-card"><span class="emoji">⚙️</span><h3>Settings Advisor</h3><p>Current vs suggested IC/ISF/Basal with evidence</p></div>
+    <div class="chart-card"><span class="emoji">📸</span><h3>Meal Log</h3><p>Photo + AI carb estimation + BG impact tracking</p></div>
+  </div>
+</div>
+
+<div class="footer">
+  <p>GlucoVision v2.0 Roadmap · March 2026 · Built with ❤️ for the T1D community · <em>"We Are Not Waiting"</em></p>
+</div>
+</div>
+</body>
+</html>
