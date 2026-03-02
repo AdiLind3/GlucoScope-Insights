@@ -1,0 +1,286 @@
+# -*- coding: utf-8 -*-
+"""TDD tests for NightscoutAdapter — all HTTP calls mocked."""
+import hashlib
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
+import sqlite3
+
+import pytest
+
+from src.services.data_source_base import SyncResult
+from tests.conftest import (
+    NS_SGV_ENTRIES,
+    NS_TREATMENTS,
+    NS_PROFILE,
+    EXPECTED_NS_CGM_COUNT,
+    EXPECTED_NS_BOLUS_COUNT,
+    EXPECTED_NS_BASAL_COUNT,
+)
+
+
+NS_URL = "https://test.nightscout.example.com"
+NS_SECRET = "mysecretpassword"
+NS_SECRET_HASH = hashlib.sha1(NS_SECRET.encode()).hexdigest()
+
+
+@pytest.fixture()
+def adapter():
+    from src.services.adapters.nightscout_adapter import NightscoutAdapter
+
+    return NightscoutAdapter(url=NS_URL, api_secret=NS_SECRET)
+
+
+@pytest.fixture()
+def db(temp_db_path: Path):
+    from src.database.connection import init_db
+
+    init_db(temp_db_path)
+    return temp_db_path
+
+
+class TestNightscoutAdapterConfiguration:
+    def test_is_configured_true_with_url_and_secret(self, adapter) -> None:
+        assert adapter.is_configured() is True
+
+    def test_is_configured_false_missing_url(self) -> None:
+        from src.services.adapters.nightscout_adapter import NightscoutAdapter
+
+        a = NightscoutAdapter(url="", api_secret=NS_SECRET)
+        assert a.is_configured() is False
+
+    def test_is_configured_false_missing_secret(self) -> None:
+        from src.services.adapters.nightscout_adapter import NightscoutAdapter
+
+        a = NightscoutAdapter(url=NS_URL, api_secret="")
+        assert a.is_configured() is False
+
+    def test_source_name(self, adapter) -> None:
+        assert adapter.source_name == "nightscout"
+
+
+class TestNightscoutAdapterConnection:
+    @pytest.mark.asyncio
+    async def test_connection_true_on_200(self, adapter) -> None:
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.get = AsyncMock(return_value=mock_response)
+
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            result = await adapter.test_connection()
+        assert result is True
+
+    @pytest.mark.asyncio
+    async def test_connection_false_on_401(self, adapter) -> None:
+        mock_response = MagicMock()
+        mock_response.status_code = 401
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.get = AsyncMock(return_value=mock_response)
+
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            result = await adapter.test_connection()
+        assert result is False
+
+    @pytest.mark.asyncio
+    async def test_connection_false_on_timeout(self, adapter) -> None:
+        import httpx
+
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.get = AsyncMock(side_effect=httpx.TimeoutException("timeout"))
+
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            result = await adapter.test_connection()
+        assert result is False
+
+
+class TestNightscoutAdapterAuth:
+    @pytest.mark.asyncio
+    async def test_auth_header_is_sha1_hash(self, adapter, db) -> None:
+        call_args_list = []
+
+        async def mock_get(url, **kwargs):
+            call_args_list.append(kwargs)
+            mock_resp = MagicMock()
+            mock_resp.status_code = 200
+            mock_resp.json = MagicMock(return_value=[])
+            return mock_resp
+
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.get = AsyncMock(side_effect=mock_get)
+
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            await adapter.sync(db_path=db)
+
+        for kwargs in call_args_list:
+            headers = kwargs.get("headers", {})
+            assert headers.get("api-secret") == NS_SECRET_HASH
+
+
+class TestNightscoutAdapterSync:
+    def _make_mock_client(self, entries=None, treatments=None, profile=None):
+        entries = entries if entries is not None else NS_SGV_ENTRIES
+        treatments = treatments if treatments is not None else NS_TREATMENTS
+        profile = profile if profile is not None else NS_PROFILE
+
+        call_count = {"n": 0}
+
+        async def mock_get(url, **kwargs):
+            mock_resp = MagicMock()
+            mock_resp.status_code = 200
+            if "entries" in url:
+                mock_resp.json = MagicMock(return_value=entries)
+            elif "treatments" in url:
+                mock_resp.json = MagicMock(return_value=treatments)
+            elif "profile" in url:
+                mock_resp.json = MagicMock(return_value=profile)
+            elif "status" in url:
+                mock_resp.json = MagicMock(return_value={"status": "ok"})
+            else:
+                mock_resp.json = MagicMock(return_value=[])
+            call_count["n"] += 1
+            return mock_resp
+
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.get = AsyncMock(side_effect=mock_get)
+        return mock_client
+
+    @pytest.mark.asyncio
+    async def test_sync_parses_cgm_entries(self, adapter, db) -> None:
+        mock_client = self._make_mock_client()
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            result = await adapter.sync(db_path=db)
+        assert result.cgm_count == EXPECTED_NS_CGM_COUNT
+
+    @pytest.mark.asyncio
+    async def test_sync_parses_meal_bolus(self, adapter, db) -> None:
+        mock_client = self._make_mock_client()
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            result = await adapter.sync(db_path=db)
+        assert result.bolus_count == EXPECTED_NS_BOLUS_COUNT
+
+    @pytest.mark.asyncio
+    async def test_sync_parses_temp_basal(self, adapter, db) -> None:
+        mock_client = self._make_mock_client()
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            result = await adapter.sync(db_path=db)
+        assert result.basal_count == EXPECTED_NS_BASAL_COUNT
+
+    @pytest.mark.asyncio
+    async def test_sync_parses_profile(self, adapter, db) -> None:
+        mock_client = self._make_mock_client()
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            result = await adapter.sync(db_path=db)
+        assert result.profile_updated is True
+
+    @pytest.mark.asyncio
+    async def test_sync_status_success(self, adapter, db) -> None:
+        mock_client = self._make_mock_client()
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            result = await adapter.sync(db_path=db)
+        assert result.status == "success"
+        assert result.error is None
+
+    @pytest.mark.asyncio
+    async def test_sync_cgm_stored_in_db(self, adapter, db) -> None:
+        mock_client = self._make_mock_client()
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            await adapter.sync(db_path=db)
+        with sqlite3.connect(db) as conn:
+            count = conn.execute("SELECT COUNT(*) FROM cgm_readings").fetchone()[0]
+        assert count == EXPECTED_NS_CGM_COUNT
+
+    @pytest.mark.asyncio
+    async def test_sync_idempotent_second_call_zero_new_rows(
+        self, adapter, db
+    ) -> None:
+        mock_client = self._make_mock_client()
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            await adapter.sync(db_path=db)
+        mock_client2 = self._make_mock_client()
+        with patch("httpx.AsyncClient", return_value=mock_client2):
+            result2 = await adapter.sync(db_path=db)
+        assert result2.cgm_count == 0
+        assert result2.bolus_count == 0
+
+    @pytest.mark.asyncio
+    async def test_sync_empty_response_success(self, adapter, db) -> None:
+        mock_client = self._make_mock_client(entries=[], treatments=[], profile={})
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            result = await adapter.sync(db_path=db)
+        assert result.cgm_count == 0
+        assert result.bolus_count == 0
+        assert result.status == "success"
+
+    @pytest.mark.asyncio
+    async def test_sync_401_returns_error(self, adapter, db) -> None:
+        async def mock_get_401(url, **kwargs):
+            mock_resp = MagicMock()
+            mock_resp.status_code = 401
+            mock_resp.json = MagicMock(return_value={})
+            return mock_resp
+
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.get = AsyncMock(side_effect=mock_get_401)
+
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            result = await adapter.sync(db_path=db)
+        assert result.status == "error"
+        assert result.error is not None
+
+    @pytest.mark.asyncio
+    async def test_sync_timeout_returns_error(self, adapter, db) -> None:
+        import httpx
+
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.get = AsyncMock(side_effect=httpx.TimeoutException("timeout"))
+
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            result = await adapter.sync(db_path=db)
+        assert result.status == "error"
+        assert result.error is not None
+
+    @pytest.mark.asyncio
+    async def test_sync_updates_sync_metadata_on_success(self, adapter, db) -> None:
+        mock_client = self._make_mock_client()
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            await adapter.sync(db_path=db)
+        with sqlite3.connect(db) as conn:
+            row = conn.execute(
+                "SELECT last_sync_status, last_sync_at FROM sync_metadata WHERE source = 'nightscout'"
+            ).fetchone()
+        assert row is not None
+        assert row[0] == "success"
+        assert row[1] is not None
+
+    @pytest.mark.asyncio
+    async def test_sync_updates_sync_metadata_on_error(self, adapter, db) -> None:
+        import httpx
+
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.get = AsyncMock(side_effect=httpx.TimeoutException("timeout"))
+
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            await adapter.sync(db_path=db)
+        with sqlite3.connect(db) as conn:
+            row = conn.execute(
+                "SELECT last_sync_status, error_message FROM sync_metadata WHERE source = 'nightscout'"
+            ).fetchone()
+        assert row is not None
+        assert row[0] == "error"
+        assert row[1] is not None

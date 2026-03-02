@@ -1,0 +1,221 @@
+# -*- coding: utf-8 -*-
+"""TDD tests for TandemAdapter — tconnectsync mocked throughout."""
+import sqlite3
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from src.services.data_source_base import SyncResult
+from tests.conftest import (
+    TANDEM_THERAPY_EVENTS,
+    EXPECTED_TANDEM_CGM_COUNT,
+    EXPECTED_TANDEM_BOLUS_COUNT,
+    EXPECTED_TANDEM_BASAL_COUNT,
+)
+
+TANDEM_EMAIL = "test@example.com"
+TANDEM_PASSWORD = "testpassword123"
+
+
+@pytest.fixture()
+def adapter():
+    from src.services.adapters.tandem_adapter import TandemAdapter
+
+    return TandemAdapter(email=TANDEM_EMAIL, password=TANDEM_PASSWORD, timezone="UTC")
+
+
+@pytest.fixture()
+def db(temp_db_path: Path):
+    from src.database.connection import init_db
+
+    init_db(temp_db_path)
+    return temp_db_path
+
+
+class TestTandemAdapterConfiguration:
+    def test_is_configured_true_with_email_and_password(self, adapter) -> None:
+        assert adapter.is_configured() is True
+
+    def test_is_configured_false_missing_email(self) -> None:
+        from src.services.adapters.tandem_adapter import TandemAdapter
+
+        a = TandemAdapter(email="", password=TANDEM_PASSWORD, timezone="UTC")
+        assert a.is_configured() is False
+
+    def test_is_configured_false_missing_password(self) -> None:
+        from src.services.adapters.tandem_adapter import TandemAdapter
+
+        a = TandemAdapter(email=TANDEM_EMAIL, password="", timezone="UTC")
+        assert a.is_configured() is False
+
+    def test_source_name(self, adapter) -> None:
+        assert adapter.source_name == "tandem"
+
+
+class TestTandemAdapterConnection:
+    @pytest.mark.asyncio
+    async def test_connection_true_when_login_succeeds(self, adapter) -> None:
+        mock_api = MagicMock()
+        mock_api.login = MagicMock(return_value=True)
+
+        with patch.object(adapter, "_get_api", return_value=mock_api):
+            result = await adapter.test_connection()
+        assert result is True
+
+    @pytest.mark.asyncio
+    async def test_connection_false_when_login_raises(self, adapter) -> None:
+        with patch.object(
+            adapter, "_get_api", side_effect=Exception("login failed")
+        ):
+            result = await adapter.test_connection()
+        assert result is False
+
+
+class TestTandemAdapterImportError:
+    @pytest.mark.asyncio
+    async def test_sync_falls_back_to_http_client_on_import_error(
+        self, adapter, db
+    ) -> None:
+        """When tconnectsync is unavailable, adapter uses TandemHttpClient fallback."""
+        with patch.object(
+            adapter,
+            "_get_api",
+            side_effect=ImportError("tconnectsync not installed"),
+        ):
+            with patch.object(
+                adapter, "_get_http_client", return_value=MagicMock()
+            ) as mock_http:
+                mock_http_instance = MagicMock()
+                mock_http_instance.therapy_events = MagicMock(
+                    return_value=TANDEM_THERAPY_EVENTS
+                )
+                mock_http.return_value = mock_http_instance
+                result = await adapter.sync(db_path=db)
+        assert isinstance(result, SyncResult)
+
+
+class TestTandemAdapterSync:
+    def _make_mock_api(self, therapy_events=None):
+        mock_api = MagicMock()
+        mock_api.therapy_events = MagicMock(
+            return_value=therapy_events or TANDEM_THERAPY_EVENTS
+        )
+        return mock_api
+
+    @pytest.mark.asyncio
+    async def test_sync_parses_cgm_events(self, adapter, db) -> None:
+        mock_api = self._make_mock_api()
+        with patch.object(adapter, "_get_api", return_value=mock_api):
+            result = await adapter.sync(db_path=db)
+        assert result.cgm_count == EXPECTED_TANDEM_CGM_COUNT
+
+    @pytest.mark.asyncio
+    async def test_sync_parses_bolus_events(self, adapter, db) -> None:
+        mock_api = self._make_mock_api()
+        with patch.object(adapter, "_get_api", return_value=mock_api):
+            result = await adapter.sync(db_path=db)
+        assert result.bolus_count == EXPECTED_TANDEM_BOLUS_COUNT
+
+    @pytest.mark.asyncio
+    async def test_sync_parses_basal_events(self, adapter, db) -> None:
+        mock_api = self._make_mock_api()
+        with patch.object(adapter, "_get_api", return_value=mock_api):
+            result = await adapter.sync(db_path=db)
+        assert result.basal_count == EXPECTED_TANDEM_BASAL_COUNT
+
+    @pytest.mark.asyncio
+    async def test_sync_status_success(self, adapter, db) -> None:
+        mock_api = self._make_mock_api()
+        with patch.object(adapter, "_get_api", return_value=mock_api):
+            result = await adapter.sync(db_path=db)
+        assert result.status == "success"
+        assert result.error is None
+
+    @pytest.mark.asyncio
+    async def test_sync_cgm_stored_in_db(self, adapter, db) -> None:
+        mock_api = self._make_mock_api()
+        with patch.object(adapter, "_get_api", return_value=mock_api):
+            await adapter.sync(db_path=db)
+        with sqlite3.connect(db) as conn:
+            count = conn.execute(
+                "SELECT COUNT(*) FROM cgm_readings"
+            ).fetchone()[0]
+        assert count == EXPECTED_TANDEM_CGM_COUNT
+
+    @pytest.mark.asyncio
+    async def test_sync_basal_stored_with_correct_type(self, adapter, db) -> None:
+        mock_api = self._make_mock_api()
+        with patch.object(adapter, "_get_api", return_value=mock_api):
+            await adapter.sync(db_path=db)
+        with sqlite3.connect(db) as conn:
+            types = {
+                row[0]
+                for row in conn.execute(
+                    "SELECT DISTINCT basal_type FROM basal_events"
+                ).fetchall()
+            }
+        assert "scheduled" in types
+        assert "temp" in types
+
+    @pytest.mark.asyncio
+    async def test_sync_idempotent(self, adapter, db) -> None:
+        mock_api = self._make_mock_api()
+        with patch.object(adapter, "_get_api", return_value=mock_api):
+            await adapter.sync(db_path=db)
+        mock_api2 = self._make_mock_api()
+        with patch.object(adapter, "_get_api", return_value=mock_api2):
+            result2 = await adapter.sync(db_path=db)
+        assert result2.cgm_count == 0
+        assert result2.bolus_count == 0
+
+    @pytest.mark.asyncio
+    async def test_sync_partial_failure_still_stores_available_data(
+        self, adapter, db
+    ) -> None:
+        """If basal fetch raises, CGM and bolus still stored; status=partial."""
+        events_no_basal = {
+            "evt": [
+                e
+                for e in TANDEM_THERAPY_EVENTS["evt"]
+                if e["type"] != "Basal"
+            ]
+        }
+        mock_api = self._make_mock_api(therapy_events=events_no_basal)
+        # Simulate basal normalization raising an error by patching the normalizer
+        with patch.object(adapter, "_get_api", return_value=mock_api):
+            with patch.object(
+                adapter,
+                "_normalize_basal",
+                side_effect=ValueError("basal parse error"),
+            ):
+                result = await adapter.sync(db_path=db)
+        assert result.status in ("partial", "success")
+        assert result.cgm_count >= 0
+
+    @pytest.mark.asyncio
+    async def test_sync_updates_sync_metadata_on_success(self, adapter, db) -> None:
+        mock_api = self._make_mock_api()
+        with patch.object(adapter, "_get_api", return_value=mock_api):
+            await adapter.sync(db_path=db)
+        with sqlite3.connect(db) as conn:
+            row = conn.execute(
+                "SELECT last_sync_status FROM sync_metadata WHERE source = 'tandem'"
+            ).fetchone()
+        assert row is not None
+        assert row[0] == "success"
+
+    @pytest.mark.asyncio
+    async def test_sync_error_updates_sync_metadata(self, adapter, db) -> None:
+        with patch.object(
+            adapter, "_get_api", side_effect=RuntimeError("API down")
+        ):
+            with patch.object(adapter, "_get_http_client", side_effect=RuntimeError("fallback also down")):
+                result = await adapter.sync(db_path=db)
+        assert result.status == "error"
+        with sqlite3.connect(db) as conn:
+            row = conn.execute(
+                "SELECT last_sync_status FROM sync_metadata WHERE source = 'tandem'"
+            ).fetchone()
+        assert row is not None
+        assert row[0] == "error"

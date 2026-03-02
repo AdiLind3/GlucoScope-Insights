@@ -119,3 +119,130 @@ def tandem_csv_file(tmp_path: Path) -> Path:
 def temp_db_path(tmp_path: Path) -> Path:
     """Return a temporary database path (file not yet created)."""
     return tmp_path / "test_glucovision.db"
+
+
+# ---------------------------------------------------------------------------
+# Nightscout fixture data
+# ---------------------------------------------------------------------------
+
+NS_SGV_ENTRIES = [
+    {"sgv": 142, "dateString": "2020-01-01T08:00:00.000Z", "direction": "Flat"},
+    {"sgv": 155, "dateString": "2020-01-01T08:05:00.000Z", "direction": "SingleUp"},
+]
+
+NS_TREATMENTS = [
+    {
+        "eventType": "Meal Bolus",
+        "insulin": 3.5,
+        "carbs": 30,
+        "created_at": "2020-01-01T08:05:00.000Z",
+        "glucose": 110,
+    },
+    {
+        "eventType": "Temp Basal",
+        "rate": 0.5,
+        "duration": 30,
+        "created_at": "2020-01-01T10:00:00.000Z",
+    },
+    {
+        "eventType": "Carb Correction",
+        "carbs": 15,
+        "created_at": "2020-01-01T14:00:00.000Z",
+    },
+]
+
+NS_PROFILE = {
+    "defaultProfile": "Default",
+    "store": {
+        "Default": {
+            "carbratio": [{"time": "00:00", "value": 8.0}],
+            "sens": [{"time": "00:00", "value": 40.0}],
+            "basal": [{"time": "00:00", "value": 0.85}],
+            "timezone": "UTC",
+        }
+    },
+}
+
+EXPECTED_NS_CGM_COUNT = len(NS_SGV_ENTRIES)
+EXPECTED_NS_BOLUS_COUNT = 1  # only "Meal Bolus" maps to a bolus event
+EXPECTED_NS_BASAL_COUNT = 1  # only "Temp Basal" maps to a basal event
+
+# ---------------------------------------------------------------------------
+# Tandem therapy_events fixture data
+# (mirrors the structure returned by ControlIQApi.therapy_events)
+# ---------------------------------------------------------------------------
+
+TANDEM_THERAPY_EVENTS = {
+    "evt": [
+        {
+            "type": "CGM",
+            "dateTime": "2020-01-01T08:00:00",
+            "value": 142,
+        },
+        {
+            "type": "CGM",
+            "dateTime": "2020-01-01T08:05:00",
+            "value": 155,
+        },
+        {
+            "type": "Bolus",
+            "dateTime": "2020-01-01T08:05:00",
+            "bolusType": "Food",
+            "insulinDelivered": 3.5,
+            "carbSize": 30,
+            "completionStatus": "Completed",
+        },
+        {
+            "type": "Basal",
+            "dateTime": "2020-01-01T00:00:00",
+            "basalType": "Scheduled",
+            "rate": 0.85,
+            "durationMins": 60,
+        },
+        {
+            "type": "Basal",
+            "dateTime": "2020-01-01T01:00:00",
+            "basalType": "Temp",
+            "rate": 0.5,
+            "durationMins": 30,
+        },
+    ]
+}
+
+EXPECTED_TANDEM_CGM_COUNT = 2
+EXPECTED_TANDEM_BOLUS_COUNT = 1
+EXPECTED_TANDEM_BASAL_COUNT = 2
+
+# ---------------------------------------------------------------------------
+# Additional DB fixture data for new tables
+# ---------------------------------------------------------------------------
+
+BASAL_ROWS = [
+    {
+        "timestamp": "2020-01-01T00:00:00",
+        "basal_rate": 0.85,
+        "duration_mins": 60.0,
+        "basal_type": "scheduled",
+        "source": "nightscout",
+    },
+    {
+        "timestamp": "2020-01-01T01:00:00",
+        "basal_rate": 0.5,
+        "duration_mins": 30.0,
+        "basal_type": "temp",
+        "source": "nightscout",
+    },
+]
+
+PROFILE_ROWS = [
+    {
+        "profile_name": "Default",
+        "effective_from": "2020-01-01T00:00:00",
+        "effective_to": None,
+        "time_block": "00:00",
+        "ic_ratio": 8.0,
+        "isf": 40.0,
+        "basal_rate": 0.85,
+        "source": "nightscout",
+    },
+]
