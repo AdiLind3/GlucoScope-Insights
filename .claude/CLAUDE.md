@@ -209,11 +209,24 @@ Do not:
 
 ---
 
+## Session Log (docs/PROGRESS.md)
+
+At the END of every session, update `docs/PROGRESS.md` with:
+- Session date
+- Phase being worked on
+- Bullet list of what was implemented / fixed
+- List of files created or modified
+- What to do next session
+
+This file is the human-readable project journal. Keep entries concise (10-20 lines max per session).
+
+---
+
 ## Common Commands
 
 ```powershell
 # Setup
-python -m venv .venv
+py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements-dev.txt
 

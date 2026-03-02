@@ -1425,9 +1425,14 @@ Build a **true PWA** that feels like a native app. Reference: Starbucks PWA (99.
 **Methodology: TDD (Test-Driven Development) — write tests FIRST, then implement.**
 
 1. ✅ Run data discovery script
-2. Set up Redis server + write cache utility + rate limiter
-3. **Write metric tests** (test_metrics.py) — ALL metric formulas tested before coding
-4. Build CSV parser + SQLite storage
+2. ✅ Build CSV parser + SQLite storage (session 1 - 2026-03-02)
+   - discover_data.py: converted all print() to logging, split into single-responsibility helpers
+   - src/database/connection.py: init_db(), get_connection() with rollback, 3-table schema
+   - src/services/parser.py: parse_tandem_csv() splits Tandem 3-section CSV into cgm/bg/bolus DataFrames
+   - import_csv.py: fixed import paths (src.*), fixed sys.path, imports 14,431 CGM + 348 BG + 647 bolus rows
+   - tests/unit/test_parser.py + test_database.py: 33 tests, all green
+3. Set up Redis server + write cache utility + rate limiter
+4. **Write metric tests** (test_metrics.py) — ALL metric formulas tested before coding
 5. Build ALL metrics engine — make tests pass one by one (Nightscout parity first, then extensions)
 6. Add metric info data (MetricInfo interface with formula, target, interpretation, source)
 7. Build FastAPI backend with REST + WebSocket + Redis cache middleware + rate limiting
@@ -1447,7 +1452,7 @@ Build a **true PWA** that feels like a native app. Reference: Starbucks PWA (99.
 21. PDF report generation
 22. Final testing: run full test suite, ensure all metrics match clinical standards
 
-**Start with step 1: run the data discovery script and show me the output.**
+**Next: step 3 — Redis caching layer + rate limiter.**
 
 ---
 
