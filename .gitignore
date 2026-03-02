@@ -38,6 +38,7 @@ dmypy.json
 *.db
 *.sqlite
 *.sqlite3
+data/*
 
 # ML Models (large files - use Azure Blob or git-lfs if needed)
 models/

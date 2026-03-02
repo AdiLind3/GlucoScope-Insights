@@ -1,0 +1,121 @@
+# -*- coding: utf-8 -*-
+"""Shared pytest fixtures for all test suites.
+
+Fixture data is defined as module-level constants so tests can reference
+the expected values instead of repeating hardcoded literals in assertions.
+"""
+from pathlib import Path
+
+import pytest
+
+
+# --- Fixture data constants ---
+# Tests must reference these rather than duplicating values inline.
+
+CGM_ROWS = [
+    ("2020-01-01T00:00:00", 120),
+    ("2020-01-01T00:05:00", 125),
+    ("2020-01-01T00:10:00", 130),
+]
+
+BG_ROWS = [
+    ("2020-01-01T08:00:00", 110, ""),
+    ("2020-01-01T12:00:00", 180, "calibration"),
+]
+
+BOLUS_ROWS = [
+    {
+        "bolus_type": "Food",
+        "delivery_method": "Standard",
+        "glucose_mg_dl": 110,
+        "timestamp": "2020-01-01T08:05:00",
+        "insulin_total": 3.5,
+        "insulin_food": 3.5,
+        "insulin_correction": 0.0,
+        "carbs_g": 30,
+        "target_bg": 0,
+        "correction_factor": 0,
+        "carb_ratio": 8.0,
+        "completion_status": "Completed",
+    },
+    {
+        "bolus_type": "Auto",
+        "delivery_method": "Auto",
+        "glucose_mg_dl": 125,
+        "timestamp": "2020-01-01T00:30:00",
+        "insulin_total": 1.2,
+        "insulin_food": 0.0,
+        "insulin_correction": 0.0,
+        "carbs_g": 0,
+        "target_bg": 110,
+        "correction_factor": 30,
+        "carb_ratio": 0.0,
+        "completion_status": "Completed",
+    },
+]
+
+EXPECTED_CGM_COUNT = len(CGM_ROWS)
+EXPECTED_BG_COUNT = len(BG_ROWS)
+EXPECTED_BOLUS_COUNT = len(BOLUS_ROWS)
+
+FOOD_BOLUS = next(b for b in BOLUS_ROWS if b["bolus_type"] == "Food")
+AUTO_BOLUS = next(b for b in BOLUS_ROWS if b["bolus_type"] == "Auto")
+
+
+def _build_csv_content() -> str:
+    header = (
+        "Tandem Diabetes Care Inc.,\n"
+        "Source Daily Timeline Data Export,\n"
+        "Patient Name,Test Patient\n"
+        'Patient DOB,"01 Jan 2000"\n'
+        'Report Generated On,"01 Jan 2020, 00:00:00"\n'
+        "\n"
+    )
+
+    cgm_lines = ["DeviceType,SerialNumber,Description,EventDateTime,Readings (mg/dL)"]
+    for ts, glucose in CGM_ROWS:
+        cgm_lines.append(f"t:slim X2,1234567,EGV,{ts},{glucose}")
+    cgm_lines.append("")
+
+    bg_lines = ["DeviceType,SerialNumber,Description,EventDateTime,BG (mg/dL),Note"]
+    for ts, glucose, note in BG_ROWS:
+        bg_lines.append(f"t:slim X2,1234567,BG,{ts},{glucose},{note}")
+    bg_lines.append("")
+
+    bolus_header = (
+        "Type,BolusType,BolusDeliveryMethod,BG (mg/dL),SerialNumber,"
+        "CompletionDateTime,InsulinDelivered,FoodDelivered,CorrectionDelivered,"
+        "CompletionStatusDesc,BolexStartDateTime,BolexCompletionDateTime,"
+        "BolexInsulinDelivered,BolexCompletionStatusDesc,StandardPercent,"
+        "Duration (mins),CarbSize,TargetBG (mg/dL),CorrectionFactor,CarbRatio"
+    )
+    bolus_lines = [bolus_header]
+    for b in BOLUS_ROWS:
+        bolus_lines.append(
+            f"Bolus,{b['bolus_type']},{b['delivery_method']},{b['glucose_mg_dl']},"
+            f"1234567,{b['timestamp']},{b['insulin_total']},{b['insulin_food']},"
+            f"{b['insulin_correction']},{b['completion_status']},,,,,"
+            f"100,0,{b['carbs_g']},{b['target_bg']},{b['correction_factor']},{b['carb_ratio']}"
+        )
+
+    sections = [
+        header,
+        "\n".join(cgm_lines),
+        "\n".join(bg_lines),
+        "\n".join(bolus_lines),
+    ]
+    return "\n".join(sections)
+
+
+@pytest.fixture()
+def tandem_csv_file(tmp_path: Path) -> Path:
+    """Write a minimal valid Tandem CSV to a temp file and return its path."""
+    csv_path = tmp_path / "test_tandem.csv"
+    csv_path.write_text(_build_csv_content(), encoding="utf-8")
+    return csv_path
+
+
+@pytest.fixture()
+def temp_db_path(tmp_path: Path) -> Path:
+    """Return a temporary database path (file not yet created)."""
+    return tmp_path / "test_glucovision.db"
