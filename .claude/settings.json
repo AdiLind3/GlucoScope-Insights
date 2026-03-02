@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "Notification": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell.exe -WindowStyle Hidden -Command \"Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.MessageBox]::Show('Claude Code needs your attention', 'GlucoVision Dev', 'OK', 'Information')\""
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo \"CONTEXT RESTORED: GlucoVision v2.0. Stack: Python 3.13 + FastAPI + SQLite (local-first) + Redis + PyTorch ML + React PWA. DB is SQLite, NOT PostgreSQL. ML is PyTorch, NOT TensorFlow. TDD required: write tests before implementation. Run /gemini-review after each phase section. PRD ground truth: docs/GlucoVision_PRD_V2.md\""
+          }
+        ]
+      }
+    ]
+  }
+}
