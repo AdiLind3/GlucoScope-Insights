@@ -1,0 +1,36 @@
+# GlucoVision v2.0 - Development Dependencies
+# Python 3.13 required
+# Install: pip install -r requirements-dev.txt
+
+# Includes all production dependencies
+-r requirements.txt
+
+# Testing Framework
+pytest==8.3.4
+# pytest-asyncio: configure asyncio_mode=auto in pyproject.toml or pytest.ini
+pytest-asyncio==0.24.0
+pytest-cov==6.0.0
+pytest-xdist==3.6.1
+pytest-mock==3.14.0
+
+# Code Quality & Linting
+mypy==1.13.0
+black==24.10.0
+pylint==3.3.2
+flake8==7.1.1
+isort==5.13.2
+
+# Type Stubs
+types-redis==4.6.0.20241004
+types-pytz==2024.2.0.20241003
+types-python-dateutil==2.9.0.20241003
+
+# Development & Debugging
+ipython==8.29.0
+ipdb==0.13.13
+
+# Performance Profiling
+memory-profiler==0.61.0
+
+# Pre-commit hooks
+pre-commit==4.0.1

@@ -1,0 +1,82 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyc
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Testing & Coverage
+.coverage
+.coverage.*
+.pytest_cache/
+htmlcov/
+.tox/
+
+# Type checking
+.mypy_cache/
+.dmypy.json
+dmypy.json
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# ML Models (large files - use Azure Blob or git-lfs if needed)
+models/
+*.pkl
+*.pt
+*.pth
+*.h5
+*.onnx
+
+# Logs
+logs/
+*.log
+
+# Gemini reviews (generated artifacts)
+.gemini/reviews/
+.gemini/*.diff
+
+# Claude Code
+.claude/.claude.db
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Node (React frontend)
+node_modules/
+dist/
+.next/
+frontend/dist/
+frontend/node_modules/
+
+# Azure
+*.publishsettings
+.azure/
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb
+
+# Coverage reports
+coverage.xml
