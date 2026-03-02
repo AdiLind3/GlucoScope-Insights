@@ -1,0 +1,78 @@
+# -*- coding: utf-8 -*-
+"""Synchronous SQLite connection utilities for command-line scripts.
+
+FastAPI async routes use the SQLAlchemy async session (src/database/models.py).
+Import scripts use get_connection() and init_db() from this module.
+"""
+import logging
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Generator
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_DB_PATH: Path = Path(__file__).resolve().parents[2] / "glucovision.db"
+
+_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS cgm_readings (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    timestamp      TEXT    NOT NULL UNIQUE,
+    glucose_mg_dl  REAL    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS pump_bg_events (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    timestamp      TEXT    NOT NULL UNIQUE,
+    glucose_mg_dl  REAL    NOT NULL,
+    event_type     TEXT    NOT NULL,
+    note           TEXT
+);
+
+CREATE TABLE IF NOT EXISTS bolus_events (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    timestamp           TEXT    NOT NULL UNIQUE,
+    bolus_type          TEXT,
+    delivery_method     TEXT,
+    glucose_mg_dl       REAL,
+    insulin_total       REAL,
+    insulin_food        REAL,
+    insulin_correction  REAL,
+    completion_status   TEXT,
+    bolex_start         TEXT,
+    bolex_completion    TEXT,
+    bolex_insulin       REAL,
+    bolex_status        TEXT,
+    standard_percent    REAL,
+    duration_mins       REAL,
+    carbs_g             REAL,
+    target_bg           REAL,
+    correction_factor   REAL,
+    carb_ratio          REAL
+);
+"""
+
+
+def init_db(db_path: Path = DEFAULT_DB_PATH) -> None:
+    """Create all tables if they do not already exist."""
+    logger.info("Initialising database at %s", db_path)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.executescript(_SCHEMA_SQL)
+        conn.commit()
+    logger.info("Database ready.")
+
+
+@contextmanager
+def get_connection(db_path: Path = DEFAULT_DB_PATH) -> Generator[sqlite3.Connection, None, None]:
+    """Yield a committed sqlite3 connection; roll back on exception."""
+    conn = sqlite3.connect(db_path)
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()

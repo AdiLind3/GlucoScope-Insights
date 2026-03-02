@@ -80,9 +80,12 @@ class TestInitDb:
         expected = {
             "id", "timestamp", "bolus_type", "delivery_method",
             "glucose_mg_dl", "insulin_total", "insulin_food",
-            "insulin_correction", "completion_status", "carbs_g",
+            "insulin_correction", "completion_status", "bolex_start",
+            "bolex_completion", "bolex_insulin", "bolex_status",
+            "standard_percent", "duration_mins", "carbs_g",
+            "target_bg", "correction_factor", "carb_ratio",
         }
-        assert expected.issubset(cols)
+        assert cols == expected
 
 
 class TestGetConnection:
