@@ -25,6 +25,7 @@ class SyncResult:
     profile_updated: bool = False
     status: str = "success"
     error: str | None = None
+    latest_reading_ts: datetime | None = None
 
 
 class DataSourceAdapter(ABC):

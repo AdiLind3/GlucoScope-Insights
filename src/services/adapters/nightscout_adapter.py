@@ -103,6 +103,7 @@ class NightscoutAdapter(DataSourceAdapter):
             else {}
         )
 
+        latest_ts = self._max_cgm_timestamp(entries)
         cgm_inserted = self._store_cgm(db_path, entries)
         bolus_inserted = self._store_bolus(db_path, treatments)
         basal_inserted = self._store_basal(db_path, treatments)
@@ -123,7 +124,25 @@ class NightscoutAdapter(DataSourceAdapter):
             basal_count=basal_inserted,
             profile_updated=profile_updated,
             status="success",
+            latest_reading_ts=latest_ts,
         )
+
+    @staticmethod
+    def _max_cgm_timestamp(entries: list[dict]) -> datetime | None:
+        latest: datetime | None = None
+        for entry in entries:
+            ts_str = entry.get("dateString", "")
+            if not ts_str:
+                continue
+            try:
+                ts = datetime.fromisoformat(
+                    ts_str.replace("Z", "").replace(".000", "")
+                ).replace(tzinfo=timezone.utc)
+                if latest is None or ts > latest:
+                    latest = ts
+            except ValueError:
+                pass
+        return latest
 
     def _store_cgm(self, db_path: Path, entries: list[dict]) -> int:
         rows = []

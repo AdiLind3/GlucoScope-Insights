@@ -274,3 +274,21 @@ class TestNightscoutAdapterSync:
                 "SELECT last_sync_status FROM sync_metadata WHERE source = 'nightscout'"
             ).fetchone()
         assert row[0] == "error"
+
+    @pytest.mark.asyncio
+    async def test_sync_latest_reading_ts_is_max_cgm_timestamp(self, adapter, db) -> None:
+        from datetime import datetime, timezone
+
+        mock_client = self._make_mock_client()
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            result = await adapter.sync(db_path=db)
+        # NS_SGV_ENTRIES has entries at 08:00 and 08:05; max is 08:05
+        expected = datetime(2020, 1, 1, 8, 5, 0, tzinfo=timezone.utc)
+        assert result.latest_reading_ts == expected
+
+    @pytest.mark.asyncio
+    async def test_sync_latest_reading_ts_is_none_when_no_entries(self, adapter, db) -> None:
+        mock_client = self._make_mock_client(entries=[], treatments=[], profile={})
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            result = await adapter.sync(db_path=db)
+        assert result.latest_reading_ts is None

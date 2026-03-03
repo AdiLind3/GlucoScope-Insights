@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """TDD tests for DataSourceAdapter ABC and SyncResult dataclass."""
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pytest
 
@@ -32,6 +32,15 @@ class TestSyncResult:
     def test_profile_updated_can_be_true(self) -> None:
         result = SyncResult(source="nightscout", profile_updated=True)
         assert result.profile_updated is True
+
+    def test_default_latest_reading_ts_is_none(self) -> None:
+        result = SyncResult(source="test")
+        assert result.latest_reading_ts is None
+
+    def test_latest_reading_ts_is_preserved(self) -> None:
+        ts = datetime(2020, 1, 1, 8, 5, 0, tzinfo=timezone.utc)
+        result = SyncResult(source="test", latest_reading_ts=ts)
+        assert result.latest_reading_ts == ts
 
 
 class TestDataSourceAdapterABC:
