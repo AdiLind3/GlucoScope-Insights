@@ -1,23 +1,19 @@
 # -*- coding: utf-8 -*-
-"""TandemAdapter — syncs data from Tandem Source via tconnectsync or httpx fallback.
+"""TandemAdapter — syncs data from Tandem Source via tconnectsync.
 
-Primary path: tconnectsync library (pip install tconnectsync).
-  Uses TandemSourceApi (the post-2024 Tandem Source OAuth2 API), NOT the
-  legacy ControlIQApi (t:connect scraper, discontinued Sept 2024).
-Fallback path: TandemHttpClient (built-in httpx client) used when:
-  - tconnectsync is not installed
-  - tconnectsync raises a runtime error (e.g. pkg_resources missing — fix: pip install setuptools)
-Both paths produce identical normalized event data.
-Note: setuptools must be installed for tconnectsync to import (pip install setuptools).
+Requires: pip install tconnectsync setuptools==68.0.0
+  - tconnectsync uses TandemSourceApi with PKCE OIDC against tdcservices.tandemdiabetes.com
+  - setuptools==68.0.0 is required because tconnectsync imports pkg_resources at load time
+  - Region must be "EU" for Israel/Europe/Middle East, "US" for Americas
+
+There is no httpx fallback: Tandem Source uses a full PKCE OIDC flow that cannot
+be replicated without tconnectsync. If tconnectsync is absent, sync returns an error.
 """
 import asyncio
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
-
-import httpx
 
 from src.database.connection import get_connection
 from src.services.data_source_base import DataSourceAdapter, SyncResult
@@ -25,57 +21,13 @@ from src.services.data_source_base import DataSourceAdapter, SyncResult
 logger = logging.getLogger(__name__)
 
 _EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tandem-sync")
-_TANDEM_SOURCE_BASE = "https://tdcservices.tandemdiabetes.com"
-_TANDEM_LOGIN_PATH = "/accounts/api/login"
 _SYNC_DAYS_DEFAULT = 1
 # Tandem device timestamps count seconds from this epoch
 _TANDEM_EPOCH = datetime(2008, 1, 1, tzinfo=timezone.utc)
 
-
-class TandemHttpClient:
-    """Minimal httpx-based Tandem Source client used when tconnectsync is unavailable."""
-
-    def __init__(self, email: str, password: str) -> None:
-        self._email = email
-        self._password = password
-        self._token: str | None = None
-
-    def login(self) -> bool:
-        """Authenticate and cache Bearer token. Returns True on success."""
-        try:
-            with httpx.Client(timeout=20.0) as client:
-                resp = client.post(
-                    f"{_TANDEM_SOURCE_BASE}{_TANDEM_LOGIN_PATH}",
-                    json={"email": self._email, "password": self._password},
-                )
-            if resp.status_code == 200:
-                self._token = resp.json().get("accessToken", "")
-                return bool(self._token)
-            logger.error("Tandem login failed: HTTP %d", resp.status_code)
-            return False
-        except Exception:
-            logger.exception("Tandem login request error")
-            return False
-
-    def _headers(self) -> dict[str, str]:
-        return {"Authorization": f"Bearer {self._token}"}
-
-    def therapy_events(self, start_date: str, end_date: str) -> dict:
-        """Fetch therapy events (CGM, Bolus, Basal) for the date range."""
-        if not self._token:
-            self.login()
-        try:
-            with httpx.Client(timeout=30.0) as client:
-                resp = client.get(
-                    f"{_TANDEM_SOURCE_BASE}/reports/api/therapyevents",
-                    headers=self._headers(),
-                    params={"startDate": start_date, "endDate": end_date},
-                )
-            resp.raise_for_status()
-            return resp.json()
-        except Exception:
-            logger.exception("Tandem therapy_events request failed")
-            return {"evt": []}
+_TCONNECTSYNC_INSTALL_HINT = (
+    "tconnectsync not installed. Run: pip install tconnectsync setuptools==68.0.0"
+)
 
 
 class TandemAdapter(DataSourceAdapter):
@@ -92,44 +44,30 @@ class TandemAdapter(DataSourceAdapter):
     def is_configured(self) -> bool:
         return bool(self._email and self._password)
 
-    def _get_api(self) -> Any:
-        """Return a TandemSourceApi instance from tconnectsync (may raise ImportError)."""
+    def _get_api(self):
+        """Return an authenticated TandemSourceApi instance. Raises ImportError if tconnectsync is absent."""
         from tconnectsync.api.tandemsource import TandemSourceApi  # type: ignore[import]
 
         return TandemSourceApi(self._email, self._password, region=self._region)
 
-    def _get_http_client(self) -> TandemHttpClient:
-        client = TandemHttpClient(self._email, self._password)
-        client.login()
-        return client
-
     async def test_connection(self) -> bool:
         try:
-            api = self._get_api()
+            await asyncio.get_event_loop().run_in_executor(_EXECUTOR, self._get_api)
             return True
         except ImportError:
-            logger.info("tconnectsync not available; trying httpx fallback")
-            try:
-                client = TandemHttpClient(self._email, self._password)
-                return await asyncio.get_event_loop().run_in_executor(
-                    _EXECUTOR, client.login
-                )
-            except Exception:
-                logger.exception("Tandem httpx fallback login failed")
-                return False
+            logger.error(_TCONNECTSYNC_INSTALL_HINT)
+            return False
         except Exception:
             logger.exception("Tandem connection test failed")
             return False
 
     def _fetch_events(self, start_date: str, end_date: str) -> list:
-        """Fetch pump events synchronously via tconnectsync (runs in executor)."""
+        """Authenticate and fetch pump events synchronously (runs in executor)."""
         api = self._get_api()
         device_id = api.pump_event_metadata()[0]["tconnectDeviceId"]
         return list(api.pump_events(device_id, min_date=start_date, max_date=end_date))
 
-    async def sync(
-        self, db_path: Path, since: datetime | None = None
-    ) -> SyncResult:
+    async def sync(self, db_path: Path, since: datetime | None = None) -> SyncResult:
         start_date = (since or datetime.now(timezone.utc) - timedelta(days=_SYNC_DAYS_DEFAULT)).strftime(
             "%Y-%m-%d"
         )
@@ -140,36 +78,18 @@ class TandemAdapter(DataSourceAdapter):
                 _EXECUTOR, self._fetch_events, start_date, end_date
             )
         except ImportError:
-            logger.warning("tconnectsync not installed; using httpx fallback")
-            try:
-                client = self._get_http_client()
-                raw = await asyncio.get_event_loop().run_in_executor(
-                    _EXECUTOR, client.therapy_events, start_date, end_date
-                )
-                events = raw.get("evt", [])
-            except Exception as exc:
-                logger.exception("Tandem httpx fallback also failed")
-                self._update_metadata(db_path, 0, "error", str(exc))
-                return SyncResult(source=self.source_name, status="error", error=str(exc))
+            error = _TCONNECTSYNC_INSTALL_HINT
+            logger.error(error)
+            self._update_metadata(db_path, 0, "error", error)
+            return SyncResult(source=self.source_name, status="error", error=error)
         except Exception as exc:
-            logger.exception("Tandem sync API error; trying httpx fallback")
-            try:
-                client = self._get_http_client()
-                raw = await asyncio.get_event_loop().run_in_executor(
-                    _EXECUTOR, client.therapy_events, start_date, end_date
-                )
-                events = raw.get("evt", [])
-            except Exception as exc2:
-                logger.exception("Tandem httpx fallback also failed")
-                self._update_metadata(db_path, 0, "error", str(exc2))
-                return SyncResult(source=self.source_name, status="error", error=str(exc2))
-        cgm_inserted = 0
-        bolus_inserted = 0
-        basal_inserted = 0
-        partial = False
+            logger.exception("Tandem sync failed")
+            self._update_metadata(db_path, 0, "error", str(exc))
+            return SyncResult(source=self.source_name, status="error", error=str(exc))
 
         cgm_rows = self._normalize_cgm(events)
         bolus_rows = self._normalize_bolus(events)
+        partial = False
 
         try:
             basal_rows = self._normalize_basal(events)
@@ -178,6 +98,7 @@ class TandemAdapter(DataSourceAdapter):
             basal_rows = []
             partial = True
 
+        latest_ts = self._max_cgm_timestamp(cgm_rows)
         cgm_inserted = self._insert_cgm(db_path, cgm_rows)
         bolus_inserted = self._insert_bolus(db_path, bolus_rows)
         basal_inserted = self._insert_basal(db_path, basal_rows)
@@ -195,7 +116,23 @@ class TandemAdapter(DataSourceAdapter):
             bolus_count=bolus_inserted,
             basal_count=basal_inserted,
             status=status,
+            latest_reading_ts=latest_ts,
         )
+
+    @staticmethod
+    def _max_cgm_timestamp(cgm_rows: list[tuple]) -> datetime | None:
+        """Return the max timestamp from cgm_rows (each row is (ts_str, glucose))."""
+        latest: datetime | None = None
+        for row in cgm_rows:
+            try:
+                ts = datetime.fromisoformat(row[0])
+                if ts.tzinfo is None:
+                    ts = ts.replace(tzinfo=timezone.utc)
+                if latest is None or ts > latest:
+                    latest = ts
+            except (ValueError, IndexError):
+                pass
+        return latest
 
     @staticmethod
     def _tandem_ts(raw_seconds: int) -> str:

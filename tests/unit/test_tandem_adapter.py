@@ -74,23 +74,27 @@ class TestTandemAdapterConnection:
 
 class TestTandemAdapterImportError:
     @pytest.mark.asyncio
-    async def test_sync_falls_back_to_http_client_on_import_error(
+    async def test_sync_returns_error_when_tconnectsync_not_installed(
         self, adapter, db
     ) -> None:
-        """When tconnectsync is unavailable, adapter uses TandemHttpClient fallback."""
+        """When tconnectsync is unavailable, sync returns error (no httpx fallback exists)."""
         with patch.object(
             adapter,
             "_get_api",
             side_effect=ImportError("tconnectsync not installed"),
         ):
-            with patch.object(
-                adapter, "_get_http_client", return_value=MagicMock()
-            ) as mock_http:
-                mock_http_instance = MagicMock()
-                mock_http_instance.therapy_events = MagicMock(return_value={"evt": []})
-                mock_http.return_value = mock_http_instance
-                result = await adapter.sync(db_path=db)
-        assert isinstance(result, SyncResult)
+            result = await adapter.sync(db_path=db)
+        assert result.status == "error"
+
+    @pytest.mark.asyncio
+    async def test_connection_false_when_tconnectsync_not_installed(self, adapter) -> None:
+        with patch.object(
+            adapter,
+            "_get_api",
+            side_effect=ImportError("tconnectsync not installed"),
+        ):
+            result = await adapter.test_connection()
+        assert result is False
 
 
 class TestTandemAdapterSync:
@@ -212,17 +216,28 @@ class TestTandemAdapterSync:
     @pytest.mark.asyncio
     async def test_sync_error_returns_error_status(self, adapter, db) -> None:
         with patch.object(adapter, "_get_api", side_effect=RuntimeError("API down")):
-            with patch.object(adapter, "_get_http_client", side_effect=RuntimeError("fallback also down")):
-                result = await adapter.sync(db_path=db)
+            result = await adapter.sync(db_path=db)
         assert result.status == "error"
 
     @pytest.mark.asyncio
     async def test_sync_error_updates_sync_metadata(self, adapter, db) -> None:
         with patch.object(adapter, "_get_api", side_effect=RuntimeError("API down")):
-            with patch.object(adapter, "_get_http_client", side_effect=RuntimeError("fallback also down")):
-                await adapter.sync(db_path=db)
+            await adapter.sync(db_path=db)
         with sqlite3.connect(db) as conn:
             row = conn.execute(
                 "SELECT last_sync_status FROM sync_metadata WHERE source = 'tandem'"
             ).fetchone()
         assert row[0] == "error"
+
+    @pytest.mark.asyncio
+    async def test_sync_latest_reading_ts_is_max_cgm_timestamp(self, adapter, db) -> None:
+        from datetime import datetime
+        from src.services.adapters.tandem_adapter import TandemAdapter
+
+        mock_api = self._make_mock_api()
+        with patch.object(adapter, "_get_api", return_value=mock_api):
+            result = await adapter.sync(db_path=db)
+        # TANDEM_PUMP_EVENTS has CGM at egv_ts=378576000 and 378576300; max is 378576300
+        # Use _tandem_ts to compute the canonical expected value (avoids manual epoch math)
+        expected = datetime.fromisoformat(TandemAdapter._tandem_ts(378576300))
+        assert result.latest_reading_ts == expected
