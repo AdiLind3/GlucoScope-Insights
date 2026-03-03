@@ -50,6 +50,46 @@ CREATE TABLE IF NOT EXISTS bolus_events (
     correction_factor   REAL,
     carb_ratio          REAL
 );
+
+CREATE TABLE IF NOT EXISTS basal_events (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    timestamp     TEXT    NOT NULL UNIQUE,
+    basal_rate    REAL    NOT NULL,
+    duration_mins REAL,
+    basal_type    TEXT    NOT NULL,
+    source        TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS control_iq_events (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    timestamp         TEXT    NOT NULL UNIQUE,
+    event_type        TEXT    NOT NULL,
+    insulin_delivered REAL,
+    reason            TEXT,
+    source            TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS pump_profiles (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    profile_name   TEXT    NOT NULL,
+    effective_from TEXT    NOT NULL,
+    effective_to   TEXT,
+    time_block     TEXT    NOT NULL,
+    ic_ratio       REAL,
+    isf            REAL,
+    basal_rate     REAL,
+    source         TEXT    NOT NULL,
+    UNIQUE(profile_name, effective_from, time_block)
+);
+
+CREATE TABLE IF NOT EXISTS sync_metadata (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    source           TEXT    NOT NULL UNIQUE,
+    last_sync_at     TEXT,
+    last_sync_status TEXT,
+    rows_synced      INTEGER DEFAULT 0,
+    error_message    TEXT
+);
 """
 
 
