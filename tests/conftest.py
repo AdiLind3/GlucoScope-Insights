@@ -168,46 +168,53 @@ EXPECTED_NS_BOLUS_COUNT = 1  # only "Meal Bolus" maps to a bolus event
 EXPECTED_NS_BASAL_COUNT = 1  # only "Temp Basal" maps to a basal event
 
 # ---------------------------------------------------------------------------
-# Tandem therapy_events fixture data
-# (mirrors the structure returned by ControlIQApi.therapy_events)
+# Tandem pump_events fixture data
+# (mirrors binary event objects returned by TandemSourceApi.pump_events)
+# Timestamps use Tandem epoch: seconds since 2008-01-01 00:00:00 UTC
+# 2020-01-01T08:00:00 UTC = 378547200 + (8*3600) = 378576000
+# 2020-01-01T08:05:00 UTC = 378576300
+# 2020-01-01T00:00:00 UTC = 378547200
+# 2020-01-01T01:00:00 UTC = 378550800
 # ---------------------------------------------------------------------------
 
-TANDEM_THERAPY_EVENTS = {
-    "evt": [
-        {
-            "type": "CGM",
-            "dateTime": "2020-01-01T08:00:00",
-            "value": 142,
-        },
-        {
-            "type": "CGM",
-            "dateTime": "2020-01-01T08:05:00",
-            "value": 155,
-        },
-        {
-            "type": "Bolus",
-            "dateTime": "2020-01-01T08:05:00",
-            "bolusType": "Food",
-            "insulinDelivered": 3.5,
-            "carbSize": 30,
-            "completionStatus": "Completed",
-        },
-        {
-            "type": "Basal",
-            "dateTime": "2020-01-01T00:00:00",
-            "basalType": "Scheduled",
-            "rate": 0.85,
-            "durationMins": 60,
-        },
-        {
-            "type": "Basal",
-            "dateTime": "2020-01-01T01:00:00",
-            "basalType": "Temp",
-            "rate": 0.5,
-            "durationMins": 30,
-        },
-    ]
-}
+class _TandemCgmEvent:
+    """Mock of LidCgmDataG7 — identified by hasattr(e, 'currentglucosedisplayvalue')."""
+    def __init__(self, glucose: int, egv_ts: int) -> None:
+        self.currentglucosedisplayvalue = glucose
+        self.egvTimestamp = egv_ts
+
+
+class _TandemBolusEvent:
+    """Mock of LidBolusDelivery — identified by hasattr(e, 'deliveredTotal')."""
+    class _Raw:
+        def __init__(self, ts: int) -> None:
+            self.timestampRaw = ts
+
+    def __init__(self, delivered_milliU: int, correction_milliU: int, ts: int) -> None:
+        self.deliveredTotal = delivered_milliU
+        self.correction = correction_milliU
+        self.raw = self._Raw(ts)
+
+
+class _TandemBasalEvent:
+    """Mock of LidBasalRateChange — identified by hasattr(e, 'commandedbasalrate')."""
+    class _Raw:
+        def __init__(self, ts: int) -> None:
+            self.timestampRaw = ts
+
+    def __init__(self, commanded: float, base: float, ts: int) -> None:
+        self.commandedbasalrate = commanded
+        self.basebasalrate = base
+        self.raw = self._Raw(ts)
+
+
+TANDEM_PUMP_EVENTS = [
+    _TandemCgmEvent(glucose=142, egv_ts=378576000),   # 2020-01-01T08:00:00Z
+    _TandemCgmEvent(glucose=155, egv_ts=378576300),   # 2020-01-01T08:05:00Z
+    _TandemBolusEvent(delivered_milliU=3500, correction_milliU=0, ts=378576300),
+    _TandemBasalEvent(commanded=0.85, base=0.85, ts=378547200),  # scheduled
+    _TandemBasalEvent(commanded=0.50, base=0.85, ts=378550800),  # temp
+]
 
 EXPECTED_TANDEM_CGM_COUNT = 2
 EXPECTED_TANDEM_BOLUS_COUNT = 1

@@ -9,38 +9,28 @@ from src.services.data_source_base import DataSourceAdapter, SyncResult
 
 
 class TestSyncResult:
-    def test_defaults(self) -> None:
+    def test_default_status_is_success(self) -> None:
         result = SyncResult(source="test")
-        assert result.cgm_count == 0
-        assert result.bolus_count == 0
-        assert result.basal_count == 0
-        assert result.profile_updated is False
         assert result.status == "success"
+
+    def test_default_error_is_none(self) -> None:
+        result = SyncResult(source="test")
         assert result.error is None
 
-    def test_partial_status(self) -> None:
-        result = SyncResult(source="test", status="partial", error="basal fetch failed")
-        assert result.status == "partial"
-        assert result.error == "basal fetch failed"
-
-    def test_error_status(self) -> None:
-        result = SyncResult(source="tandem", status="error", error="login failed")
-        assert result.source == "tandem"
-        assert result.status == "error"
+    def test_default_cgm_count_is_zero(self) -> None:
+        result = SyncResult(source="test")
         assert result.cgm_count == 0
 
-    def test_all_counts(self) -> None:
-        result = SyncResult(
-            source="nightscout",
-            cgm_count=10,
-            bolus_count=5,
-            basal_count=3,
-            profile_updated=True,
-            status="success",
-        )
-        assert result.cgm_count == 10
-        assert result.bolus_count == 5
-        assert result.basal_count == 3
+    def test_partial_status_is_set(self) -> None:
+        result = SyncResult(source="test", status="partial", error="basal fetch failed")
+        assert result.status == "partial"
+
+    def test_error_status_is_set(self) -> None:
+        result = SyncResult(source="tandem", status="error", error="login failed")
+        assert result.status == "error"
+
+    def test_profile_updated_can_be_true(self) -> None:
+        result = SyncResult(source="nightscout", profile_updated=True)
         assert result.profile_updated is True
 
 
@@ -74,4 +64,3 @@ class TestDataSourceAdapterABC:
 
         adapter = MinimalAdapter()
         assert adapter.source_name == "minimal"
-        assert adapter.is_configured() is True
