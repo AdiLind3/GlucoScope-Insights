@@ -168,7 +168,12 @@ GLUCOSE_VERY_HIGH = 250     # mg/dL - severe hyperglycemia threshold
 - Write ALL tests BEFORE implementing each phase (PRD requirement)
 - Minimum 80% overall coverage, 90% for new features, 100% for glucose calculations
 - Run before every commit: `pytest tests/ -v --cov=src --cov-report=term-missing`
-- Do not commit - just suggest how to commit with logical order of commits and give a short commis message
+- Do not commit - just suggest how to commit with logical order of commits and give a short commit message
+- **One assert per test.** If two things must be verified, write two tests.
+  - Do NOT use trivially-true assertions (`count >= 0`, `row is not None` before indexing)
+  - Split tests when asserting two distinct behaviors (e.g., "scheduled" stored, "temp" stored = 2 tests)
+- After major changes (5+ files), stop and suggest a commit message before continuing
+- Suggest small, logical commits of 3-4 files each (not one massive commit)
 
 ```powershell
 # Activate venv first

@@ -1439,7 +1439,7 @@ Build a **true PWA** that feels like a native app. Reference: Starbucks PWA (99.
 8. Build React frontend: Dashboard with metric cards + TIR donut + ℹ️ info buttons
 9. Build AGP chart + Spaghetti plot
 10. Build Live View (AndroidAPS-style)
-11. Integrate tconnectsync for Tandem pump data
+11. ✅ Integrate tconnectsync for Tandem pump data (Session 2 - via TandemAdapter & NightscoutAdapter)
 12. **Write prediction tests** → Implement prediction engine (Ridge → LSTM → Gluformer)
 13. Implement personal fine-tuning (transfer learning on user's data after 14+ days)
 14. Build anomaly detection + root cause analysis
