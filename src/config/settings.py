@@ -18,6 +18,24 @@ class SyncSettings(BaseSettings):
     tandem_timezone: str = "UTC"
     tandem_region: str = "US"  # "US" or "EU" (Israel/Europe uses EU)
 
+    # Sync scheduler intervals (seconds converted to minutes for APScheduler)
+    nightscout_sync_interval_minutes: int = 5
+    tandem_sync_interval_minutes: int = 60
+    stale_data_threshold_minutes: int = 15
+
+    # Redis
+    redis_url: str = "redis://localhost:6379/0"
+
+    # Application server
+    app_host: str = "0.0.0.0"
+    app_port: int = 8000
+
+    # Database
+    db_path: str = "glucovision.db"
+
+    # Logging
+    log_level: str = "INFO"
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     def log_configured_sources(self) -> None:
