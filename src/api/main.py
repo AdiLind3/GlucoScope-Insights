@@ -67,7 +67,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
     ns_adapter: NightscoutAdapter | None = None
     if settings.nightscout_url and settings.nightscout_api_secret:
         ns_adapter = NightscoutAdapter(
-            nightscout_url=settings.nightscout_url,
+            url=settings.nightscout_url,
             api_secret=settings.nightscout_api_secret,
         )
     app.state.nightscout_adapter = ns_adapter
@@ -86,8 +86,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
         db_path=db_path,
         nightscout_adapter=ns_adapter,
         tandem_adapter=tandem_adapter,
-        nightscout_interval_minutes=settings.nightscout_sync_interval_minutes,
-        tandem_interval_minutes=settings.tandem_sync_interval_minutes,
         stale_threshold_minutes=settings.stale_data_threshold_minutes,
     )
     await scheduler.start()
