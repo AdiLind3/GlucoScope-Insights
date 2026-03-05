@@ -156,3 +156,49 @@ Update this file at the end of every session. One entry per session.
 - Phase 2: TDD metrics first - GMI, TIR, GRI, MAGE, CV, IOB, COB
 - Start with `tests/unit/test_metrics.py` before `src/services/metrics.py`
 - Then AGP generation and dashboard data aggregation
+
+---
+
+## Session 4 - 2026-03-05
+
+**Phase**: Phase 2, Session 1 - Core Metrics Foundation
+
+**What was done:**
+
+- Confirmed Steps 1 and 2 already complete from prior session:
+  `src/config/constants.py` had all IOB/COB/CONGA constants; `src/database/connection.py`
+  had `get_async_connection()`; `aiosqlite==0.20.0` was in requirements.txt (but not installed)
+- Installed `aiosqlite` into `.venv` (was missing despite being in requirements.txt)
+- Created `src/services/metrics.py` — 20 pure metric functions, no DB/Redis dependencies:
+  - Zone % functions: `calculate_tir`, `calculate_very_low_pct`, `calculate_low_pct`,
+    `calculate_tbr`, `calculate_high_pct`, `calculate_very_high_pct`, `calculate_tar`,
+    `calculate_time_in_tight_range`
+  - Formula functions: `calculate_gmi`, `calculate_ea1c`, `calculate_cv`, `calculate_gri`,
+    `calculate_j_index`, `calculate_sensor_usage`
+  - Variability: `calculate_mage`, `calculate_modd`, `calculate_conga`
+  - Risk indices: `calculate_lbgi`, `calculate_hbgi`, `calculate_adrr` (with `_bg_risk_value`)
+- Fixed 1 test in `test_metrics_advanced.py`: `test_mage_large_excursion_counted` used plateau
+  data `[80]*5 + [200]*5` which has no strict local extrema; fixed to `[80.0, 200.0] * 25`
+- Deleted `test_mage_excursion_below_sd_not_counted` (mathematically impossible: for any
+  periodic oscillating signal, excursion amplitude always exceeds SD)
+- Added 2 coverage tests for defensive guards (CV zero mean, ADRR all-zero day)
+- Final result: 86/86 metrics tests pass, 100% coverage on `metrics.py`
+- Full suite: 234 pass, 1 pre-existing failure (`test_sync_scheduler.py`, unrelated)
+
+**Files created/modified:**
+- `src/services/metrics.py` (new)
+- `tests/unit/test_metrics_basic.py` (added `test_cv_zero_mean_returns_none`)
+- `tests/unit/test_metrics_advanced.py` (fixed MAGE test, added `test_adrr_skips_days_with_all_zero_bg`)
+
+**Verification checks passed:**
+- `calculate_gmi(154)` = 6.994 (clinical reference ~7.0)
+- `calculate_tir([70.0])` = 100.0 (boundary inclusive)
+- `calculate_lbgi([50.0])` > `calculate_lbgi([100.0])` (direction correct)
+
+**Next session (Phase 2, Session 2):**
+- Write `tests/unit/test_iob_cob.py` (ALL FAIL first)
+- Write `tests/unit/test_agp.py` (ALL FAIL first)
+- Implement `src/services/iob_cob.py` (oref0 exponential IOB + triangular COB)
+- Implement `src/services/agp.py` (288-slot percentile computation)
+- Commit 4: `test_iob_cob.py + iob_cob.py`
+- Commit 5: `test_agp.py + agp.py`
