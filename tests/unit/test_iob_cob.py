@@ -1,6 +1,10 @@
 """Tests for IOB/COB calculation models.
 
-IOB: OpenAPS oref0 exponential model (Walsh/Driscoll pharmacokinetics).
+IOB breakdown (matching AndroidAPS/oref0 architecture):
+  - calculate_iob: bolus IOB only (naturally >= 0 since bolus units are positive)
+  - calculate_basal_iob: net basal deviation IOB (negative when temp < scheduled)
+  - calculate_net_iob: bolus + basal = total IOB shown on dashboard (can be negative)
+
 COB: Triangular absorption model (fast/medium/slow carb types).
 """
 
@@ -11,6 +15,8 @@ from src.services.iob_cob import (
     _oref0_iob_fraction,
     _cob_fraction_absorbed,
     calculate_iob,
+    calculate_basal_iob,
+    calculate_net_iob,
     calculate_iob_curve,
     calculate_cob,
 )
@@ -49,7 +55,7 @@ def test_oref0_fraction_decreases_over_time():
 
 
 # ---------------------------------------------------------------------------
-# calculate_iob tests
+# calculate_iob (bolus IOB only) tests
 # ---------------------------------------------------------------------------
 
 
@@ -76,7 +82,8 @@ def test_iob_decreases_over_time():
     assert iob_60 > iob_65
 
 
-def test_iob_never_negative():
+def test_bolus_iob_never_negative():
+    """Bolus IOB is naturally >= 0 because bolus units are always positive."""
     far_past = datetime.now(timezone.utc) - timedelta(minutes=500)
     assert calculate_iob([(far_past, 10.0)], datetime.now(timezone.utc)) >= 0.0
 
@@ -115,6 +122,91 @@ def test_iob_bolus_after_now_excluded():
     future = now + timedelta(minutes=10)
     result = calculate_iob([(future, 3.0)], now)
     assert result == 0.0
+
+
+# ---------------------------------------------------------------------------
+# calculate_basal_iob (net basal deviation IOB) tests
+#
+# basal_segments: list of (start, end, delta_u_hr)
+#   delta_u_hr = actual_rate - scheduled_rate
+#   Negative when temp basal is below scheduled (e.g., 0U/hr when scheduled is 0.8U/hr)
+# ---------------------------------------------------------------------------
+
+
+def test_basal_iob_no_segments_returns_zero():
+    assert calculate_basal_iob([], datetime.now(timezone.utc)) == 0.0
+
+
+def test_basal_iob_at_scheduled_rate_is_zero():
+    """When temp basal matches scheduled rate, delta = 0, no IOB contribution."""
+    now = datetime.now(timezone.utc)
+    start = now - timedelta(minutes=60)
+    end = now - timedelta(minutes=55)
+    result = calculate_basal_iob([(start, end, 0.0)], now)
+    assert result == pytest.approx(0.0, abs=1e-6)
+
+
+def test_basal_iob_negative_when_reduced_below_scheduled():
+    """Zero-temp (LGS/suspend) creates negative IOB: less insulin delivered than scheduled."""
+    now = datetime.now(timezone.utc)
+    segment_start = now - timedelta(minutes=60)
+    segment_end = now - timedelta(minutes=30)
+    # scheduled 0.8 U/hr, actual 0 U/hr -> delta = -0.8 U/hr
+    # over 30 min = -0.4 U delivered less than scheduled
+    result = calculate_basal_iob([(segment_start, segment_end, -0.8)], now)
+    assert result < 0.0
+
+
+def test_basal_iob_positive_when_above_scheduled():
+    """High-temp basal creates positive basal IOB: more insulin delivered than scheduled."""
+    now = datetime.now(timezone.utc)
+    segment_start = now - timedelta(minutes=60)
+    segment_end = now - timedelta(minutes=30)
+    # actual 1.6 U/hr, scheduled 0.8 U/hr -> delta = +0.8 U/hr
+    result = calculate_basal_iob([(segment_start, segment_end, 0.8)], now)
+    assert result > 0.0
+
+
+def test_basal_iob_expired_segment_contributes_zero():
+    """Basal segment older than DIA contributes nothing to IOB."""
+    now = datetime.now(timezone.utc)
+    old_start = now - timedelta(minutes=400)
+    old_end = now - timedelta(minutes=360)
+    result = calculate_basal_iob([(old_start, old_end, -1.0)], now)
+    assert result == pytest.approx(0.0, abs=1e-6)
+
+
+# ---------------------------------------------------------------------------
+# calculate_net_iob tests
+# ---------------------------------------------------------------------------
+
+
+def test_net_iob_with_only_boluses_equals_bolus_iob():
+    now = datetime.now(timezone.utc)
+    boluses = [(now, 5.0)]
+    bolus_only = calculate_iob(boluses, now)
+    net = calculate_net_iob(boluses, [], now)
+    assert net == pytest.approx(bolus_only, rel=0.001)
+
+
+def test_net_iob_can_be_negative_with_zero_temp():
+    """A zero-temp basal over the last hour with no bolus yields negative net IOB."""
+    now = datetime.now(timezone.utc)
+    segment_start = now - timedelta(minutes=60)
+    segment_end = now - timedelta(minutes=5)
+    # scheduled 1.0 U/hr suppressed to 0: delta = -1.0
+    result = calculate_net_iob([], [(segment_start, segment_end, -1.0)], now)
+    assert result < 0.0
+
+
+def test_net_iob_bolus_minus_zero_temp_less_than_bolus_alone():
+    """Zero-temp reduces net IOB compared to bolus IOB alone."""
+    now = datetime.now(timezone.utc)
+    boluses = [(now - timedelta(minutes=60), 5.0)]
+    zero_temp = [(now - timedelta(minutes=60), now, -0.8)]
+    bolus_iob = calculate_iob(boluses, now)
+    net_iob = calculate_net_iob(boluses, zero_temp, now)
+    assert net_iob < bolus_iob
 
 
 # ---------------------------------------------------------------------------
