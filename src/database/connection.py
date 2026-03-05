@@ -1,14 +1,16 @@
 # -*- coding: utf-8 -*-
-"""Synchronous SQLite connection utilities for command-line scripts.
+"""SQLite connection utilities.
 
-FastAPI async routes use the SQLAlchemy async session (src/database/models.py).
-Import scripts use get_connection() and init_db() from this module.
+Synchronous get_connection() is used by import scripts and CLI tools.
+Async get_async_connection() is used by FastAPI route handlers.
 """
 import logging
 import sqlite3
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
-from typing import Generator
+from typing import AsyncGenerator, Generator
+
+import aiosqlite
 
 logger = logging.getLogger(__name__)
 
@@ -116,3 +118,20 @@ def get_connection(db_path: Path = DEFAULT_DB_PATH) -> Generator[sqlite3.Connect
         raise
     finally:
         conn.close()
+
+
+@asynccontextmanager
+async def get_async_connection(
+    db_path: Path = DEFAULT_DB_PATH,
+) -> AsyncGenerator[aiosqlite.Connection, None]:
+    """Async context manager for FastAPI route handlers. Enables row['column'] access."""
+    conn = await aiosqlite.connect(db_path)
+    conn.row_factory = aiosqlite.Row
+    try:
+        yield conn
+        await conn.commit()
+    except Exception:
+        await conn.rollback()
+        raise
+    finally:
+        await conn.close()

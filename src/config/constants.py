@@ -26,3 +26,26 @@ TTL_HISTORY: int = 86400  # AGP, patterns, 90-day summaries (24 hours)
 # slowapi rate limit strings
 RATE_LIMIT_SYNC: str = "3/hour"     # manual sync triggers (POST /sync/*)
 RATE_LIMIT_API: str = "120/minute"  # general API endpoints
+
+# IOB model - OpenAPS oref0 exponential model (Walsh/Driscoll pharmacokinetics)
+IOB_RAPID_PEAK_MIN: int = 75       # NovoRapid, Humalog, Apidra - peak at 75 min
+IOB_RAPID_DIA_MIN: int = 300       # 5 hours Duration of Insulin Action
+IOB_ULTRA_PEAK_MIN: int = 55       # Fiasp, Lyumjev - faster onset
+IOB_ULTRA_DIA_MIN: int = 240       # 4 hours DIA
+
+# COB triangular absorption model (carb type determines absorption curve)
+COB_FAST_PEAK_MIN: int = 30        # simple carbs: juice, glucose tabs, sweets
+COB_FAST_TOTAL_MIN: int = 90       # fully absorbed at 90 min
+COB_MEDIUM_PEAK_MIN: int = 45      # mixed meals: bread, fruit - DEFAULT when type unknown
+COB_MEDIUM_TOTAL_MIN: int = 180    # 3 hours
+COB_SLOW_PEAK_MIN: int = 60        # complex carbs: pasta, rice, pizza
+COB_SLOW_TOTAL_MIN: int = 300      # 5 hours
+
+# CONGA standard time windows (McDonnell 2005)
+CONGA_WINDOWS_HOURS: list[int] = [1, 2, 4]
+
+# Tight range - stricter than standard TIR
+GLUCOSE_TIGHT_HIGH: int = 140      # mg/dL upper bound for "tight" range
+
+# CGM sampling interval (Dexcom G6/G7, Tandem built-in CGM)
+CGM_INTERVAL_MIN: int = 5
