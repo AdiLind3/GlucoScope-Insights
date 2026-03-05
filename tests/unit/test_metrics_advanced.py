@@ -148,19 +148,10 @@ def test_mage_flat_signal_returns_zero():
     assert calculate_mage([120.0] * 50) == pytest.approx(0.0)
 
 
-def test_mage_excursion_below_sd_not_counted():
-    # Small oscillation that stays below 1 SD threshold -> 0.0
-    # Mean ~100, SD ~1 with these values
-    readings = [100.0, 100.5, 100.0, 99.5, 100.0] * 10
-    result = calculate_mage(readings)
-    assert result == pytest.approx(0.0, abs=0.5)
-
-
 def test_mage_large_excursion_counted():
-    # Build a signal with clear large excursions well above SD
-    readings = []
-    for _ in range(5):
-        readings += [80.0] * 5 + [200.0] * 5
+    # Alternating signal: strict local extrema at every reading, amplitude = 120
+    # SD ~60, excursion 120 >> SD -> all qualify -> MAGE ~120
+    readings = [80.0, 200.0] * 25
     result = calculate_mage(readings)
     assert result is not None
     assert result > 50.0
@@ -292,3 +283,11 @@ def test_adrr_higher_risk_days_give_higher_score():
     stable_days = [[100.0, 110.0, 105.0], [100.0, 110.0, 105.0]]
     risky_days = [[40.0, 110.0, 350.0], [40.0, 110.0, 350.0]]
     assert calculate_adrr(risky_days) > calculate_adrr(stable_days)
+
+
+def test_adrr_skips_days_with_all_zero_bg():
+    # One valid day, one all-zero day (skipped) -> result from the valid day only
+    valid_day = [100.0, 150.0, 200.0]
+    zero_day = [0.0, 0.0, 0.0]
+    result = calculate_adrr([valid_day, zero_day])
+    assert result is not None

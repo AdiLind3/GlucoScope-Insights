@@ -236,6 +236,11 @@ def test_cv_single_reading_returns_none():
     assert calculate_cv([100.0]) is None
 
 
+def test_cv_zero_mean_returns_none():
+    # Mean of [0, 0] is 0 -> division guard returns None
+    assert calculate_cv([0.0, 0.0]) is None
+
+
 def test_cv_formula_correct():
     # mean=100, stdev computed by statistics.stdev (sample stdev)
     import statistics
