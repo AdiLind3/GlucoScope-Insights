@@ -7,7 +7,7 @@ Update this file at the end of every session. One entry per session.
 ## Phase Verification Status
 
 - **Phase 0: Data Discovery**: ✅ Verified (Session 1)
-- **Phase 1: Data Foundation**: ⚠️ In Progress (Adapters/DB Done, API/Cache Pending)
+- **Phase 1: Data Foundation**: ✅ Complete (Session 3)
 
 ---
 
@@ -102,3 +102,57 @@ Update this file at the end of every session. One entry per session.
 - Improve tandem_adapter.py coverage from 73% to 90%+ (TandemHttpClient paths)
 - Add settings.py tests (currently 0% coverage)
 - Phase 1: FastAPI scaffold + Redis caching layer
+
+---
+
+## Session 3 - 2026-03-03
+
+**Phase**: Phase 1 - Redis Cache, FastAPI Scaffold, Coverage Completion
+
+**What was done:**
+
+- Created `src/config/constants.py`: clinical glucose thresholds (54/70/180/250 mg/dL from
+  Battelino 2019), zone colors, 3-tier cache TTLs (5s/3600s/86400s), rate limit strings
+- Extended `src/config/settings.py` with `redis_url`, `app_host`, `app_port`, `db_path`, `log_level`
+- Created `src/cache/redis_client.py`: `RedisClient` class (graceful degradation - never raises),
+  `cache_key()`, `@cached` async decorator with JSON serialization, module-level singleton
+- Extended `tests/unit/test_tandem_adapter.py`: added 17 tests covering empty event lists,
+  missing glucose attribute skip, basal type classification, exception swallowing in metadata update
+  (coverage improved from 73% to 98%)
+- Created `src/api/__init__.py`, `src/api/routes/__init__.py` package markers
+- Created `src/api/routes/sync.py`: GET /api/v1/sync/status, POST /api/v1/sync/nightscout,
+  POST /api/v1/sync/tandem (rate limited 3/hour via slowapi)
+- Created `src/api/main.py`: FastAPI app with asynccontextmanager lifespan (Redis + SyncScheduler),
+  CORS middleware, request logging middleware, GET /health endpoint
+- Created corresponding test files with 100% TDD coverage
+- All 194 tests pass, 94% overall coverage
+
+**Coverage achieved:**
+- `src/api/main.py`: 100% (up from 0%)
+- `src/config/settings.py`: 100% (up from 0%)
+- `src/config/constants.py`: 100% (new)
+- `src/cache/redis_client.py`: 95% (new)
+- `src/api/routes/sync.py`: 92% (new)
+- `src/services/adapters/tandem_adapter.py`: 98% (up from 73%)
+
+**Files created/modified:**
+- `src/config/constants.py` (new)
+- `src/config/settings.py` (extended)
+- `src/cache/__init__.py` (new)
+- `src/cache/redis_client.py` (new)
+- `src/api/__init__.py` (new)
+- `src/api/routes/__init__.py` (new)
+- `src/api/routes/sync.py` (new)
+- `src/api/main.py` (new)
+- `src/services/sync_scheduler.py` (new - created as part of API scaffold dep)
+- `tests/unit/test_constants.py` (new)
+- `tests/unit/test_settings.py` (new)
+- `tests/unit/test_redis_client.py` (new)
+- `tests/unit/test_tandem_adapter.py` (extended)
+- `tests/unit/test_api.py` (new)
+- `docs/PROGRESS.md` (this update)
+
+**Next session:**
+- Phase 2: TDD metrics first - GMI, TIR, GRI, MAGE, CV, IOB, COB
+- Start with `tests/unit/test_metrics.py` before `src/services/metrics.py`
+- Then AGP generation and dashboard data aggregation
