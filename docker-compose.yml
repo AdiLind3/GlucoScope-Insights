@@ -1,0 +1,35 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: glucovision-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    restart: unless-stopped
+
+  redisinsight:
+    image: redis/redisinsight:latest
+    container_name: glucovision-redisinsight
+    ports:
+      - "5540:5540"
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+  sqlite-web:
+    image: coleifer/sqlite-web
+    container_name: glucovision-sqlite-web
+    ports:
+      - "8888:8080"
+    volumes:
+      - ./glucovision.db:/data/glucovision.db:rw
+    entrypoint:
+      - /bin/ash
+      - "-c"
+      - "sqlite_web -H 0.0.0.0 /data/glucovision.db"
+    restart: unless-stopped
+
+volumes:
+  redis_data:
