@@ -83,7 +83,7 @@ class TestInitDb:
             "insulin_correction", "completion_status", "bolex_start",
             "bolex_completion", "bolex_insulin", "bolex_status",
             "standard_percent", "duration_mins", "carbs_g",
-            "target_bg", "correction_factor", "carb_ratio",
+            "target_bg", "correction_factor", "carb_ratio", "source",
         }
         assert cols == expected
 

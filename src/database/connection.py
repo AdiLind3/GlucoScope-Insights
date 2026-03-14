@@ -50,7 +50,8 @@ CREATE TABLE IF NOT EXISTS bolus_events (
     carbs_g             REAL,
     target_bg           REAL,
     correction_factor   REAL,
-    carb_ratio          REAL
+    carb_ratio          REAL,
+    source              TEXT    NOT NULL DEFAULT 'unknown'
 );
 
 CREATE TABLE IF NOT EXISTS basal_events (
@@ -92,6 +93,20 @@ CREATE TABLE IF NOT EXISTS sync_metadata (
     rows_synced      INTEGER DEFAULT 0,
     error_message    TEXT
 );
+
+CREATE TABLE IF NOT EXISTS daily_data_audit (
+    date            TEXT    PRIMARY KEY,
+    cgm_count       INTEGER NOT NULL DEFAULT 0,
+    bolus_count     INTEGER NOT NULL DEFAULT 0,
+    basal_count     INTEGER NOT NULL DEFAULT 0,
+    carbs_count     INTEGER NOT NULL DEFAULT 0,
+    has_problem     INTEGER NOT NULL DEFAULT 0,
+    problem_types   TEXT    NOT NULL DEFAULT '',
+    retry_count     INTEGER NOT NULL DEFAULT 0,
+    last_retry_at   TEXT,
+    status          TEXT    NOT NULL DEFAULT 'ok',
+    last_updated_at TEXT    NOT NULL
+);
 """
 
 
@@ -102,6 +117,10 @@ def init_db(db_path: Path = DEFAULT_DB_PATH) -> None:
     with sqlite3.connect(db_path) as conn:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript(_SCHEMA_SQL)
+        try:
+            conn.execute("ALTER TABLE bolus_events ADD COLUMN source TEXT NOT NULL DEFAULT 'unknown'")
+        except sqlite3.OperationalError:
+            pass  # column already exists
         conn.commit()
     logger.info("Database ready.")
 
