@@ -24,8 +24,9 @@ TTL_METRICS: int = 3600  # TIR, GMI, CV, GRI (1 hour)
 TTL_HISTORY: int = 86400  # AGP, patterns, 90-day summaries (24 hours)
 
 # slowapi rate limit strings
-RATE_LIMIT_SYNC: str = "3/hour"     # manual sync triggers (POST /sync/*)
-RATE_LIMIT_API: str = "120/minute"  # general API endpoints
+RATE_LIMIT_SYNC: str = "3/hour"      # manual sync triggers (POST /sync/*)
+RATE_LIMIT_BACKFILL: str = "5/hour"  # historical backfill (heavier, less frequent)
+RATE_LIMIT_API: str = "120/minute"   # general API endpoints
 
 # IOB model - OpenAPS oref0 exponential model (Walsh/Driscoll pharmacokinetics)
 IOB_RAPID_PEAK_MIN: int = 75       # NovoRapid, Humalog, Apidra - peak at 75 min
