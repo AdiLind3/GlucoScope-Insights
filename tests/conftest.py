@@ -126,8 +126,8 @@ def temp_db_path(tmp_path: Path) -> Path:
 # ---------------------------------------------------------------------------
 
 NS_SGV_ENTRIES = [
-    {"sgv": 142, "dateString": "2020-01-01T08:00:00.000Z", "direction": "Flat"},
-    {"sgv": 155, "dateString": "2020-01-01T08:05:00.000Z", "direction": "SingleUp"},
+    {"sgv": 142, "date": 1577865600000, "dateString": "2020-01-01T08:00:00.000Z", "direction": "Flat"},
+    {"sgv": 155, "date": 1577865900000, "dateString": "2020-01-01T08:05:00.000Z", "direction": "SingleUp"},
 ]
 
 NS_TREATMENTS = [
@@ -184,16 +184,26 @@ class _TandemCgmEvent:
         self.egvTimestamp = egv_ts
 
 
+class _BolusRequestOptions:
+    """Mock of tconnectsync bolusRequestOptions sub-object."""
+    def __init__(self, carbs: float) -> None:
+        self.carbInput = carbs
+
+
 class _TandemBolusEvent:
     """Mock of LidBolusDelivery — identified by hasattr(e, 'deliveredTotal')."""
     class _Raw:
         def __init__(self, ts: int) -> None:
             self.timestampRaw = ts
 
-    def __init__(self, delivered_milliU: int, correction_milliU: int, ts: int) -> None:
+    def __init__(
+        self, delivered_milliU: int, correction_milliU: int, ts: int, carbs_g: float | None = None
+    ) -> None:
         self.deliveredTotal = delivered_milliU
         self.correction = correction_milliU
         self.raw = self._Raw(ts)
+        if carbs_g is not None:
+            self.bolusRequestOptions = _BolusRequestOptions(carbs=carbs_g)
 
 
 class _TandemBasalEvent:
@@ -211,7 +221,7 @@ class _TandemBasalEvent:
 TANDEM_PUMP_EVENTS = [
     _TandemCgmEvent(glucose=142, egv_ts=378576000),   # 2020-01-01T08:00:00Z
     _TandemCgmEvent(glucose=155, egv_ts=378576300),   # 2020-01-01T08:05:00Z
-    _TandemBolusEvent(delivered_milliU=3500, correction_milliU=0, ts=378576300),
+    _TandemBolusEvent(delivered_milliU=3500, correction_milliU=0, ts=378576300, carbs_g=45.0),
     _TandemBasalEvent(commanded=0.85, base=0.85, ts=378547200),  # scheduled
     _TandemBasalEvent(commanded=0.50, base=0.85, ts=378550800),  # temp
 ]

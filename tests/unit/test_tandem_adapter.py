@@ -230,6 +230,49 @@ class TestTandemAdapterSync:
         assert row[0] == "error"
 
     @pytest.mark.asyncio
+    async def test_bolus_source_stored_as_tandem(self, adapter, db) -> None:
+        mock_api = self._make_mock_api()
+        with patch.object(adapter, "_get_api", return_value=mock_api):
+            await adapter.sync(db_path=db)
+        with sqlite3.connect(db) as conn:
+            source = conn.execute("SELECT source FROM bolus_events LIMIT 1").fetchone()[0]
+        assert source == "tandem"
+
+    @pytest.mark.asyncio
+    async def test_bolus_carbs_stored_when_available(self, adapter, db) -> None:
+        mock_api = self._make_mock_api()
+        with patch.object(adapter, "_get_api", return_value=mock_api):
+            await adapter.sync(db_path=db)
+        with sqlite3.connect(db) as conn:
+            carbs = conn.execute(
+                "SELECT carbs_g FROM bolus_events WHERE carbs_g IS NOT NULL LIMIT 1"
+            ).fetchone()
+        assert carbs is not None
+
+    @pytest.mark.asyncio
+    async def test_bolus_carbs_value_matches_event(self, adapter, db) -> None:
+        mock_api = self._make_mock_api()
+        with patch.object(adapter, "_get_api", return_value=mock_api):
+            await adapter.sync(db_path=db)
+        with sqlite3.connect(db) as conn:
+            carbs = conn.execute("SELECT carbs_g FROM bolus_events LIMIT 1").fetchone()[0]
+        assert carbs == 45.0
+
+    def test_extract_carbs_returns_none_when_no_attribute(self, adapter) -> None:
+        from src.services.adapters.tandem_adapter import TandemAdapter
+        from tests.conftest import _TandemBolusEvent
+
+        event = _TandemBolusEvent(delivered_milliU=1000, correction_milliU=0, ts=378576300)
+        assert TandemAdapter._extract_carbs(event) is None
+
+    def test_extract_carbs_returns_value_when_present(self, adapter) -> None:
+        from src.services.adapters.tandem_adapter import TandemAdapter
+        from tests.conftest import _TandemBolusEvent
+
+        event = _TandemBolusEvent(delivered_milliU=1000, correction_milliU=0, ts=378576300, carbs_g=30.0)
+        assert TandemAdapter._extract_carbs(event) == 30.0
+
+    @pytest.mark.asyncio
     async def test_sync_latest_reading_ts_is_max_cgm_timestamp(self, adapter, db) -> None:
         from datetime import datetime
         from src.services.adapters.tandem_adapter import TandemAdapter

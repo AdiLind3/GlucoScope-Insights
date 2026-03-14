@@ -90,11 +90,10 @@ class TandemAdapter(DataSourceAdapter):
         cgm_rows = self._normalize_cgm(events)
         bolus_rows = self._normalize_bolus(events)
         partial = False
-
         try:
             basal_rows = self._normalize_basal(events)
         except Exception as exc:
-            logger.warning("Basal normalization failed: %s — continuing without basal", exc)
+            logger.warning("Basal normalization failed entirely: %s", exc)
             basal_rows = []
             partial = True
 
@@ -149,6 +148,22 @@ class TandemAdapter(DataSourceAdapter):
             rows.append((ts, float(e.currentglucosedisplayvalue)))
         return rows
 
+    @staticmethod
+    def _extract_carbs(e) -> float | None:
+        """Safely probe tconnectsync event attributes for carb input."""
+        opts = getattr(e, "bolusRequestOptions", None)
+        if opts is None:
+            return None
+        for attr in ("carbInput", "carbGrams", "carbs"):
+            val = getattr(opts, attr, None)
+            if val is not None:
+                try:
+                    carbs = float(val)
+                    return carbs if carbs > 0 else None
+                except (ValueError, TypeError):
+                    pass
+        return None
+
     def _normalize_bolus(self, events: list) -> list[tuple]:
         """Extract bolus deliveries from LidBolusDelivery events (skip zero-delivery)."""
         rows = []
@@ -161,19 +176,28 @@ class TandemAdapter(DataSourceAdapter):
             insulin = e.deliveredTotal / 1000.0
             correction = (e.correction or 0) / 1000.0
             food = max(insulin - correction, 0.0)
-            rows.append((ts, "Bolus", "Standard", None, insulin, food, correction, "Completed", None))
+            carbs = self._extract_carbs(e)
+            rows.append((ts, "Bolus", "Standard", None, insulin, food, correction, "Completed", carbs, self.source_name))
         return rows
 
     def _normalize_basal(self, events: list) -> list[tuple]:
         """Extract basal rate changes from LidBasalRateChange events."""
         rows = []
+        skipped = 0
         for e in events:
             if not hasattr(e, "commandedbasalrate"):
                 continue
-            ts = self._tandem_ts(e.raw.timestampRaw)
-            rate = e.commandedbasalrate
-            basal_type = "scheduled" if abs(rate - e.basebasalrate) < 0.001 else "temp"
-            rows.append((ts, rate, None, basal_type, self.source_name))
+            try:
+                ts = self._tandem_ts(e.raw.timestampRaw)
+                rate = e.commandedbasalrate
+                base = getattr(e, "basebasalrate", None)
+                basal_type = "scheduled" if base is not None and abs(rate - base) < 0.001 else "temp"
+                rows.append((ts, rate, None, basal_type, self.source_name))
+            except Exception as exc:
+                skipped += 1
+                logger.warning("Skipping basal event: %s", exc)
+        if skipped:
+            logger.warning("Skipped %d basal events due to parse errors", skipped)
         return rows
 
     def _insert_cgm(self, db_path: Path, rows: list[tuple]) -> int:
@@ -193,8 +217,8 @@ class TandemAdapter(DataSourceAdapter):
             cursor = conn.executemany(
                 """INSERT OR IGNORE INTO bolus_events
                    (timestamp, bolus_type, delivery_method, glucose_mg_dl,
-                    insulin_total, insulin_food, insulin_correction, completion_status, carbs_g)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    insulin_total, insulin_food, insulin_correction, completion_status, carbs_g, source)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 rows,
             )
             return cursor.rowcount
