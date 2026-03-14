@@ -287,6 +287,15 @@ class TestNightscoutAdapterSync:
         assert result.latest_reading_ts == expected
 
     @pytest.mark.asyncio
+    async def test_bolus_source_stored_as_nightscout(self, adapter, db) -> None:
+        mock_client = self._make_mock_client()
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            await adapter.sync(db_path=db)
+        with sqlite3.connect(db) as conn:
+            source = conn.execute("SELECT source FROM bolus_events LIMIT 1").fetchone()[0]
+        assert source == "nightscout"
+
+    @pytest.mark.asyncio
     async def test_sync_latest_reading_ts_is_none_when_no_entries(self, adapter, db) -> None:
         mock_client = self._make_mock_client(entries=[], treatments=[], profile={})
         with patch("httpx.AsyncClient", return_value=mock_client):

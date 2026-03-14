@@ -47,21 +47,33 @@ class NightscoutAdapter(DataSourceAdapter):
             logger.exception("Nightscout connection test failed")
             return False
 
+    @staticmethod
+    def _build_params(since: datetime | None) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Return (entry_params, treatment_params) for the Nightscout API requests."""
+        count = 1000
+        if since:
+            since_aware = since if since.tzinfo else since.replace(tzinfo=timezone.utc)
+            days_back = max(1, (datetime.now(timezone.utc) - since_aware).days + 1)
+            count = max(1000, days_back * 300)
+        entry_params: dict[str, Any] = {"count": count}
+        treatment_params: dict[str, Any] = {"count": count}
+        if since:
+            iso = since.isoformat()
+            entry_params["find[dateString][$gte]"] = iso
+            treatment_params["find[created_at][$gte]"] = iso
+        return entry_params, treatment_params
+
     async def sync(
         self, db_path: Path, since: datetime | None = None
     ) -> SyncResult:
-        params: dict[str, Any] = {"count": 1000}
-        if since:
-            iso = since.isoformat()
-            params["find[dateString][$gte]"] = iso
-            params["find[created_at][$gte]"] = iso
+        entry_params, treatment_params = self._build_params(since)
 
         try:
             async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
                 entries_resp = await client.get(
                     f"{self._url}/api/v1/entries.json",
                     headers=self._auth_headers(),
-                    params={"count": params["count"]},
+                    params=entry_params,
                 )
                 if entries_resp.status_code == 401:
                     raise PermissionError("Nightscout authentication failed (401)")
@@ -73,7 +85,7 @@ class NightscoutAdapter(DataSourceAdapter):
                 treatments_resp = await client.get(
                     f"{self._url}/api/v1/treatments.json",
                     headers=self._auth_headers(),
-                    params={"count": params["count"]},
+                    params=treatment_params,
                 )
                 if treatments_resp.status_code >= 400:
                     raise RuntimeError(
@@ -112,11 +124,21 @@ class NightscoutAdapter(DataSourceAdapter):
         total = cgm_inserted + bolus_inserted + basal_inserted
         self._update_metadata(db_path, total, "success", None)
         logger.info(
-            "Nightscout sync — cgm: %d, bolus: %d, basal: %d",
+            "Nightscout sync — entries_fetched: %d, cgm_inserted: %d, bolus: %d, basal: %d, latest_ts: %s",
+            len(entries),
             cgm_inserted,
             bolus_inserted,
             basal_inserted,
+            latest_ts.isoformat() if latest_ts else "none",
         )
+        if cgm_inserted == 0 and entries:
+            logger.warning(
+                "Nightscout returned %d entries but 0 were inserted — "
+                "all may already exist or timestamps failed to parse. "
+                "Latest dateString from Nightscout: %s",
+                len(entries),
+                entries[0].get("dateString", "missing"),
+            )
         return SyncResult(
             source=self.source_name,
             cgm_count=cgm_inserted,
@@ -128,19 +150,24 @@ class NightscoutAdapter(DataSourceAdapter):
         )
 
     @staticmethod
+    def _epoch_to_utc_str(epoch_ms: int | float) -> str:
+        """Convert Nightscout epoch-ms (always UTC) to ISO string without tz suffix."""
+        return datetime.fromtimestamp(epoch_ms / 1000.0, tz=timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%S"
+        )
+
+    @staticmethod
     def _max_cgm_timestamp(entries: list[dict]) -> datetime | None:
         latest: datetime | None = None
         for entry in entries:
-            ts_str = entry.get("dateString", "")
-            if not ts_str:
+            epoch = entry.get("date")
+            if not epoch:
                 continue
             try:
-                ts = datetime.fromisoformat(
-                    ts_str.replace("Z", "").replace(".000", "")
-                ).replace(tzinfo=timezone.utc)
+                ts = datetime.fromtimestamp(float(epoch) / 1000.0, tz=timezone.utc)
                 if latest is None or ts > latest:
                     latest = ts
-            except ValueError:
+            except (ValueError, OSError):
                 pass
         return latest
 
@@ -148,10 +175,14 @@ class NightscoutAdapter(DataSourceAdapter):
         rows = []
         for entry in entries:
             sgv = entry.get("sgv")
-            ts = entry.get("dateString", "")
-            if sgv is None or not ts:
+            epoch = entry.get("date")
+            if sgv is None or not epoch:
                 continue
-            ts_clean = ts.replace("Z", "").replace(".000", "")
+            try:
+                ts_clean = self._epoch_to_utc_str(float(epoch))
+            except (ValueError, OSError):
+                logger.warning("Invalid epoch in Nightscout entry: %s", epoch)
+                continue
             rows.append((ts_clean, float(sgv)))
         if not rows:
             return 0
@@ -176,7 +207,7 @@ class NightscoutAdapter(DataSourceAdapter):
             rows.append((
                 ts, "Food" if t.get("eventType") == "Meal Bolus" else "Correction",
                 "Standard", glucose, float(insulin), float(insulin), 0.0,
-                "Completed", float(carbs) if carbs else None,
+                "Completed", float(carbs) if carbs else None, self.source_name,
             ))
         if not rows:
             return 0
@@ -184,8 +215,8 @@ class NightscoutAdapter(DataSourceAdapter):
             cursor = conn.executemany(
                 """INSERT OR IGNORE INTO bolus_events
                    (timestamp, bolus_type, delivery_method, glucose_mg_dl,
-                    insulin_total, insulin_food, insulin_correction, completion_status, carbs_g)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    insulin_total, insulin_food, insulin_correction, completion_status, carbs_g, source)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 rows,
             )
             return cursor.rowcount

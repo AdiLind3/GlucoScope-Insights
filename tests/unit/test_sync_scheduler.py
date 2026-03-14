@@ -47,7 +47,8 @@ class TestSyncSchedulerStartup:
         scheduler = SyncScheduler(db, nightscout_adapter=ns)
         with patch.object(scheduler._scheduler, "start") as mock_start:
             with patch.object(scheduler._scheduler, "add_job"):
-                await scheduler.start()
+                with patch.object(scheduler._scheduler, "get_jobs", return_value=["job"]):
+                    await scheduler.start()
         mock_start.assert_called_once()
 
     @pytest.mark.asyncio
