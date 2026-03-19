@@ -18,6 +18,9 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from src.api.routes.glucose import router as glucose_router
+from src.api.routes.live import router as live_router
+from src.api.routes.metrics import router as metrics_router
 from src.api.routes.sync import router as sync_router
 from src.cache.redis_client import RedisClient, get_redis_client
 from src.config.settings import get_sync_settings
@@ -145,6 +148,9 @@ app.add_middleware(
 app.add_middleware(RequestLoggingMiddleware)
 
 app.include_router(sync_router)
+app.include_router(glucose_router)
+app.include_router(metrics_router)
+app.include_router(live_router)
 
 
 # ---------------------------------------------------------------------------
