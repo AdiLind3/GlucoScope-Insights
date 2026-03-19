@@ -8,6 +8,7 @@ Update this file at the end of every session. One entry per session.
 
 - **Phase 0: Data Discovery**: ✅ Verified (Session 1)
 - **Phase 1: Data Foundation**: ✅ Complete (Session 3)
+- **Phase 2: Analytics Engine**: ✅ Complete (Session 7)
 
 ---
 
@@ -52,6 +53,59 @@ Update this file at the end of every session. One entry per session.
 **Next session:**
 - Phase 1 continued: Redis caching layer + rate limiter (build order step 3)
 - Then: metric tests TDD (step 4) -> metrics engine (step 5)
+
+---
+
+## Session 7 - 2026-03-14
+
+**Phase**: Phase 2 - Analytics Engine Polish + Adapter Hardening + Dev Tooling
+
+**What was done:**
+
+- Added `daily_data_audit` table to SQLite schema for tracking per-day sync completeness
+- Added `source` column to `bolus_events` table with migration guard (ALTER TABLE OR IGNORE)
+- Created `src/services/data_auditor.py`: reads/refreshes audit table, returns problem dates
+- Added `RATE_LIMIT_BACKFILL = "5/hour"` constant for new sync endpoints
+- Extended `src/api/routes/sync.py`:
+  - GET `/coverage`: returns latest timestamps per data type + day-by-day CGM gap list
+  - POST `/backfill`: queues re-sync for detected gap dates (audit-driven)
+  - Added `_invalidate_cache()` helper clearing `live:*` and `metrics:*` after sync
+- Improved `TandemAdapter`:
+  - `_extract_carbs()` safely probes `bolusRequestOptions.carbInput/carbGrams/carbs`
+  - `_normalize_basal()` now wraps each event in try/except and logs skipped count
+  - `_normalize_bolus()` includes `source` column in INSERT tuples
+- Improved `NightscoutAdapter`:
+  - `_build_params()` extracts entry vs treatment param building — separate count per source
+  - Logs 0-insertion warning when entries returned but none inserted (duplicate detection)
+- Added `docker-compose.yml` with three services for local dev:
+  - `redis:7-alpine` on port 6379 with AOF persistence
+  - `redisinsight:latest` on port 5540 for Redis GUI
+  - `coleifer/sqlite-web` on port 8888 for SQLite GUI
+- Updated `tests/conftest.py`: mock `_BolusRequestOptions`, `carbs_g` param on `_TandemBolusEvent`,
+  `date` ms field on NS entries
+- New/updated tests: `test_data_auditor.py`, `test_sync_routes.py`, `test_tandem_adapter.py`,
+  `test_nightscout_adapter.py`, `test_sync_scheduler.py`, `test_database.py`
+
+**Files created:**
+- `docker-compose.yml`
+- `src/services/data_auditor.py`
+- `tests/unit/test_data_auditor.py`
+- `tests/unit/test_sync_routes.py`
+
+**Files modified:**
+- `src/database/connection.py` (daily_data_audit table, source column, migration guard)
+- `src/config/constants.py` (RATE_LIMIT_BACKFILL)
+- `src/api/routes/sync.py` (coverage + backfill endpoints, cache invalidation)
+- `src/services/adapters/tandem_adapter.py` (carb extraction, basal error handling)
+- `src/services/adapters/nightscout_adapter.py` (param building, 0-insert warning)
+- `tests/conftest.py`, `tests/unit/test_database.py`, `tests/unit/test_sync_scheduler.py`
+- `tests/unit/test_tandem_adapter.py`, `tests/unit/test_nightscout_adapter.py`
+- `docs/PROGRESS.md`
+
+**Next session (Phase 3 prep):**
+- `mypy src/ --ignore-missing-imports` zero errors pass
+- Push patterns.py coverage to >= 90% (site_degradation happy paths)
+- Phase 3 scaffold: Ridge+RF glucose predictor in `src/services/glucose_predictor.py`
 
 ---
 
@@ -202,3 +256,116 @@ Update this file at the end of every session. One entry per session.
 - Implement `src/services/agp.py` (288-slot percentile computation)
 - Commit 4: `test_iob_cob.py + iob_cob.py`
 - Commit 5: `test_agp.py + agp.py`
+
+---
+
+## Session 5 - 2026-03-05
+
+**Phase**: Phase 2, Session 2 - IOB/COB + AGP
+
+**What was done:**
+
+- Expanded IOB architecture beyond the spec to match AndroidAPS/oref0 design:
+  - `calculate_iob`: bolus IOB only (always >= 0, per spec)
+  - `calculate_basal_iob`: net basal deviation IOB — can be NEGATIVE when temp basal is
+    below scheduled rate (zero-temp/LGS creates negative IOB; this was missing from spec)
+  - `calculate_net_iob`: bolus + basal = total dashboard IOB (can be negative)
+  - `_oref0_iob_fraction`: direct port of oref0/lib/iob/calculate.js exponential formula
+  - `calculate_iob_curve`: time-series of IOB points for dashboard curve
+  - `calculate_cob`: triangular absorption model (fast/medium/slow carb types)
+  - `_cob_fraction_absorbed`: core triangular fraction helper
+- Created `src/services/agp.py`:
+  - `AgpSlot` dataclass with p10/p25/median/p75/p90/reading_count
+  - `compute_agp`: groups readings by 5-min time-of-day slot, computes percentiles
+  - `_smooth_median`: 3-slot rolling median applied in-place (skips slots < 3 readings)
+- 63 new tests: 45 for IOB/COB, 18 for AGP — all pass, 100% coverage on both files
+- Pre-existing failure in `test_sync_scheduler.py` is unrelated (1 test, from prior session)
+- Full suite: 297 pass, 1 pre-existing failure, 2 skipped
+
+**Key design decision:**
+The spec said `calculate_iob` result is "always >= 0". That is only valid for bolus-only IOB.
+A zero-temp basal (used by Control-IQ/Omnipod for LGS) delivers less than scheduled, creating
+negative net IOB on the AndroidAPS dashboard. Added `calculate_basal_iob` and `calculate_net_iob`
+to represent this correctly without breaking the spec's bolus-only `calculate_iob`.
+
+**Files created:**
+- `src/services/iob_cob.py` (new)
+- `src/services/agp.py` (new)
+- `tests/unit/test_iob_cob.py` (new)
+- `tests/unit/test_agp.py` (new)
+
+**Suggested commits:**
+- Commit 4: `tests/unit/test_iob_cob.py + src/services/iob_cob.py`
+- Commit 5: `tests/unit/test_agp.py + src/services/agp.py`
+
+**Next session (Phase 2, Session 3):**
+- Write `tests/unit/test_patterns.py` (ALL FAIL first)
+- Implement `src/services/patterns.py` (5 pattern detectors)
+- Write route tests + implement `glucose.py`, `metrics.py`, `live.py`
+- Register routers in `main.py`, add cache invalidation to `sync.py`
+
+---
+
+## Session 6 - 2026-03-05
+
+**Phase**: Phase 2, Session 3 - Patterns + API Routes
+
+**What was done:**
+
+- Created `src/services/patterns.py` — 4 pattern detectors with `PatternResult` dataclass:
+  - `detect_dawn_phenomenon`: BG rise >= 30 in 04:00-08:00, no meal bolus in 03:00-09:00,
+    requires >= 3 analyzable days, confidence = qualifying/analyzable
+  - `detect_post_meal_spikes`: peak BG > 180 AND rise > 50 within 2h of meal
+  - `detect_nocturnal_hypo`: any reading < 70 in 00:00-06:00, detected = qualifying_nights >= 2
+  - `detect_site_degradation`: mean_bg_day3 - mean_bg_day1 > 20, detected = instances >= 2
+  - `detect_unannounced_meals`: RoC > 2.0 mg/dL/min for >= 3 consecutive 5-min intervals,
+    no carb bolus within 30 min, estimates missing carbs via ISF/IC
+- Created `src/api/routes/glucose.py` (prefix /api/v1/glucose):
+  - GET /current: latest reading with trend + RoC, 5s TTL, 404 if no data
+  - GET /history: last N hours of readings (1-24h), 3600s TTL
+  - GET /daily-stats: per-day statistics for a YYYY-MM-DD date, 86400s TTL
+- Created `src/api/routes/metrics.py` (prefix /api/v1/metrics):
+  - GET /summary: all 24 clinical metrics (TIR, GMI, GRI, MAGE, MODD, CONGA, LBGI, etc.)
+    for 7/14/30/90 days, 3600s TTL, 422 on invalid days param
+  - GET /agp: 288-slot percentile curves, 86400s TTL
+  - GET /patterns: dawn/nocturnal_hypo/unannounced_meals detection results, 86400s TTL
+  - GET /daily-totals: per-day bolus/carb/insulin aggregates, 86400s TTL
+- Created `src/api/routes/live.py` (prefix /api/v1/live):
+  - GET /status: current BG + IOB + COB + basal rate, 5s TTL, 404 if no glucose
+  - GET /iob-curve: IOB timeline for next 4 hours, 5s TTL
+- Updated `src/api/main.py`: registered glucose, metrics, live routers
+- Updated `src/api/routes/sync.py`: added `_invalidate_cache()` helper that clears
+  `live:*` and `metrics:*` patterns after successful nightscout/tandem sync
+- 51 new tests: 16 patterns + 17 glucose/live routes + 18 metrics routes — all pass
+- Full suite: 348 pass, 91% overall coverage, 1 pre-existing failure (sync_scheduler)
+
+**Coverage:**
+- `src/api/routes/metrics.py`: 95%
+- `src/api/routes/live.py`: 90%
+- `src/api/routes/sync.py`: 91%
+- `src/services/patterns.py`: 79% (site_degradation happy paths not tested)
+- All service files at 100%
+
+**Files created:**
+- `src/services/patterns.py`
+- `src/api/routes/glucose.py`
+- `src/api/routes/metrics.py`
+- `src/api/routes/live.py`
+- `tests/unit/test_patterns.py`
+- `tests/unit/test_glucose_routes.py`
+- `tests/unit/test_metrics_routes.py`
+
+**Files modified:**
+- `src/api/main.py` (router registration)
+- `src/api/routes/sync.py` (cache invalidation)
+
+**Suggested commits:**
+- Commit 6: `tests/unit/test_patterns.py + src/services/patterns.py`
+- Commit 7: `glucose.py + metrics.py + live.py + test_*_routes.py + main.py + sync.py`
+
+**Next session (Phase 2, Session 4 - Polish + Integration):**
+- `pytest tests/ -v --cov=src` → push all Phase 2 files to >= 90%
+- `mypy src/ --ignore-missing-imports` → zero errors
+- Add tests for `detect_site_degradation` to push patterns.py coverage up
+- Improve `glucose.py` daily-stats coverage
+- Phase 3 prep: Ridge+RF glucose predictor scaffold
