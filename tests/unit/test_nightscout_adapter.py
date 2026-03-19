@@ -301,3 +301,15 @@ class TestNightscoutAdapterSync:
         with patch("httpx.AsyncClient", return_value=mock_client):
             result = await adapter.sync(db_path=db)
         assert result.latest_reading_ts is None
+
+    def test_store_cgm_dedup_window_prevents_near_duplicate(self, adapter, db) -> None:
+        # Pre-insert a Tandem-sourced row at :28 seconds (within 60s of :00)
+        with sqlite3.connect(db) as conn:
+            conn.execute(
+                "INSERT INTO cgm_readings (timestamp, glucose_mg_dl) VALUES (?, ?)",
+                ("2020-01-01T00:00:28", 100.0),
+            )
+            conn.commit()
+        # NS entry at :00 (1577836800000 ms = 2020-01-01T00:00:00 UTC)
+        count = adapter._store_cgm(db, [{"sgv": 100, "date": 1577836800000}])
+        assert count == 0

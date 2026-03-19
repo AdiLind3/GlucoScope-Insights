@@ -121,6 +121,11 @@ def init_db(db_path: Path = DEFAULT_DB_PATH) -> None:
             conn.execute("ALTER TABLE bolus_events ADD COLUMN source TEXT NOT NULL DEFAULT 'unknown'")
         except sqlite3.OperationalError:
             pass  # column already exists
+        # Normalize legacy +00:00 timestamps written by old TandemAdapter
+        conn.execute(
+            "UPDATE cgm_readings SET timestamp = REPLACE(timestamp, '+00:00', '') "
+            "WHERE timestamp LIKE '%+%'"
+        )
         conn.commit()
     logger.info("Database ready.")
 

@@ -135,8 +135,8 @@ class TandemAdapter(DataSourceAdapter):
 
     @staticmethod
     def _tandem_ts(raw_seconds: int) -> str:
-        """Convert Tandem device epoch (seconds since 2008-01-01 UTC) to ISO string."""
-        return (_TANDEM_EPOCH + timedelta(seconds=raw_seconds)).isoformat()
+        """Convert Tandem device epoch (seconds since 2008-01-01 UTC) to naive UTC ISO string."""
+        return (_TANDEM_EPOCH + timedelta(seconds=raw_seconds)).strftime("%Y-%m-%dT%H:%M:%S")
 
     def _normalize_cgm(self, events: list) -> list[tuple]:
         """Extract CGM readings from LidCgmDataG7 events."""
@@ -203,12 +203,22 @@ class TandemAdapter(DataSourceAdapter):
     def _insert_cgm(self, db_path: Path, rows: list[tuple]) -> int:
         if not rows:
             return 0
+        inserted = 0
         with get_connection(db_path) as conn:
-            cursor = conn.executemany(
-                "INSERT OR IGNORE INTO cgm_readings (timestamp, glucose_mg_dl) VALUES (?, ?)",
-                rows,
-            )
-            return cursor.rowcount
+            for ts, glucose in rows:
+                existing = conn.execute(
+                    "SELECT 1 FROM cgm_readings "
+                    "WHERE ABS(strftime('%s', timestamp) - strftime('%s', ?)) < 60",
+                    (ts,),
+                ).fetchone()
+                if existing:
+                    continue
+                conn.execute(
+                    "INSERT OR IGNORE INTO cgm_readings (timestamp, glucose_mg_dl) VALUES (?, ?)",
+                    (ts, glucose),
+                )
+                inserted += 1
+        return inserted
 
     def _insert_bolus(self, db_path: Path, rows: list[tuple]) -> int:
         if not rows:

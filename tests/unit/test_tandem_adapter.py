@@ -274,13 +274,51 @@ class TestTandemAdapterSync:
 
     @pytest.mark.asyncio
     async def test_sync_latest_reading_ts_is_max_cgm_timestamp(self, adapter, db) -> None:
-        from datetime import datetime
+        from datetime import datetime, timezone
         from src.services.adapters.tandem_adapter import TandemAdapter
 
         mock_api = self._make_mock_api()
         with patch.object(adapter, "_get_api", return_value=mock_api):
             result = await adapter.sync(db_path=db)
         # TANDEM_PUMP_EVENTS has CGM at egv_ts=378576000 and 378576300; max is 378576300
-        # Use _tandem_ts to compute the canonical expected value (avoids manual epoch math)
-        expected = datetime.fromisoformat(TandemAdapter._tandem_ts(378576300))
+        # _max_cgm_timestamp always returns UTC-aware; _tandem_ts now returns naive string
+        expected = datetime.fromisoformat(TandemAdapter._tandem_ts(378576300)).replace(tzinfo=timezone.utc)
         assert result.latest_reading_ts == expected
+
+
+class TestTandemTimestampFormat:
+    def test_tandem_ts_produces_naive_utc_format(self) -> None:
+        from src.services.adapters.tandem_adapter import TandemAdapter
+
+        ts = TandemAdapter._tandem_ts(378576000)
+        assert "+" not in ts
+
+    def test_tandem_ts_produces_expected_datetime_string(self) -> None:
+        from src.services.adapters.tandem_adapter import TandemAdapter
+
+        ts = TandemAdapter._tandem_ts(0)
+        assert ts == "2008-01-01T00:00:00"
+
+    def test_insert_cgm_skips_reading_within_60_seconds(self, temp_db_path) -> None:
+        from src.services.adapters.tandem_adapter import TandemAdapter
+        from src.database.connection import init_db
+
+        init_db(temp_db_path)
+        a = TandemAdapter(email="a@b.com", password="pass")
+        a._insert_cgm(temp_db_path, [("2026-03-13T00:00:00", 100.0)])
+        a._insert_cgm(temp_db_path, [("2026-03-13T00:00:30", 100.0)])  # 30s later
+        with sqlite3.connect(temp_db_path) as conn:
+            count = conn.execute("SELECT COUNT(*) FROM cgm_readings").fetchone()[0]
+        assert count == 1
+
+    def test_insert_cgm_keeps_reading_outside_60_seconds(self, temp_db_path) -> None:
+        from src.services.adapters.tandem_adapter import TandemAdapter
+        from src.database.connection import init_db
+
+        init_db(temp_db_path)
+        a = TandemAdapter(email="a@b.com", password="pass")
+        a._insert_cgm(temp_db_path, [("2026-03-13T00:00:00", 100.0)])
+        a._insert_cgm(temp_db_path, [("2026-03-13T00:01:30", 102.0)])  # 90s later
+        with sqlite3.connect(temp_db_path) as conn:
+            count = conn.execute("SELECT COUNT(*) FROM cgm_readings").fetchone()[0]
+        assert count == 2
