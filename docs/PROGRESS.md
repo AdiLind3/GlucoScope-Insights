@@ -9,6 +9,39 @@ Update this file at the end of every session. One entry per session.
 - **Phase 0: Data Discovery**: ✅ Verified (Session 1)
 - **Phase 1: Data Foundation**: ✅ Complete (Session 3)
 - **Phase 2: Analytics Engine**: ✅ Complete (Session 7)
+- **NS Migration Verification**: ✅ Complete (Session 8, 2026-03-21)
+
+---
+
+## Session 8 - 2026-03-21
+
+**Phase**: Post-fix verification — NS migration data integrity
+
+**What was done:**
+
+- Ran `scripts/verify_data.py`: 864/864 CGM exact matches vs NS, 100% match rate, TIR and mean glucose identical
+- Ran reconciler directly for 7-day window: all 8 metrics within tolerance (TIR delta: 0.009%)
+- Confirmed `SELECT COUNT(*) FROM cgm_readings WHERE source != 'nightscout'` = 0
+- Identified and fixed false-positive integrity check: `timestamp > datetime('now')` fails with ISO T-separator; correct form is `datetime(timestamp) > datetime('now')` (truly future readings = 0)
+- Fixed hardcoded NS credentials in `scripts/verify_data.py`; now reads from `.env`
+- Added `*.db-shm` and `*.db-wal` to `.gitignore`
+- Popped stash: investigation docs recovered (`docs/tandem_timezone_bug_report.md`, `docs/data_verification_report.md`)
+- 491 tests pass, 2 skipped
+- Known state: 23 tandem bolus events from 2026-03-18T19 to 2026-03-20T18:58 (tconnectsync gap; no timestamp overlap with 510 NS boluses; will be superseded by next NS sync)
+
+**Files modified:**
+- `scripts/verify_data.py` — removed hardcoded credentials, use dotenv, type hints, PEP 8
+- `.gitignore` — added `*.db-shm`, `*.db-wal`
+- `docs/PROGRESS.md` — this entry
+
+**Files added (from stash):**
+- `docs/tandem_timezone_bug_report.md`
+- `docs/data_verification_report.md`
+- `scripts/diagnose_ns_treatments.py`
+
+**What to do next:**
+- Merge `fix/tandem-timezone-bug` to main
+- Begin Phase 3: glucose predictor scaffold (Ridge+RF, `src/services/glucose_predictor.py`)
 
 ---
 

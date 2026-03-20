@@ -3,7 +3,7 @@
 import hashlib
 import logging
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -15,8 +15,10 @@ from src.services.data_source_base import DataSourceAdapter, SyncResult
 logger = logging.getLogger(__name__)
 
 _TIMEOUT = 15.0
-_TREATMENT_TYPES_BOLUS = {"Meal Bolus", "Correction Bolus", "SMB"}
+_TREATMENT_TYPES_BOLUS = {"Meal Bolus", "Correction Bolus", "SMB", "Combo Bolus"}
 _TREATMENT_TYPES_BASAL = {"Temp Basal"}
+_TREATMENT_TYPES_CARB_ONLY = {"Carbs Only", "Carb Correction"}
+_TREATMENT_TYPES_SITE_CHANGE = {"Site Change", "Cannula Change", "Reservoir Change"}
 
 
 class NightscoutAdapter(DataSourceAdapter):
@@ -119,16 +121,24 @@ class NightscoutAdapter(DataSourceAdapter):
         cgm_inserted = self._store_cgm(db_path, entries)
         bolus_inserted = self._store_bolus(db_path, treatments)
         basal_inserted = self._store_basal(db_path, treatments)
-        profile_updated = self._store_profile(db_path, profile_data)
+        carb_only_inserted = self._store_carb_only(db_path, treatments)
+        site_changes_inserted = self._store_site_changes(db_path, treatments)
+        try:
+            profile_updated = self._store_profile(db_path, profile_data)
+        except Exception as exc:
+            logger.warning("Profile storage failed: %s", exc)
+            profile_updated = False
 
-        total = cgm_inserted + bolus_inserted + basal_inserted
+        total = cgm_inserted + bolus_inserted + basal_inserted + carb_only_inserted + site_changes_inserted
         self._update_metadata(db_path, total, "success", None)
         logger.info(
-            "Nightscout sync — entries_fetched: %d, cgm_inserted: %d, bolus: %d, basal: %d, latest_ts: %s",
+            "Nightscout sync — entries_fetched: %d, cgm: %d, bolus: %d, basal: %d, carb_only: %d, site_changes: %d, latest_ts: %s",
             len(entries),
             cgm_inserted,
             bolus_inserted,
             basal_inserted,
+            carb_only_inserted,
+            site_changes_inserted,
             latest_ts.isoformat() if latest_ts else "none",
         )
         if cgm_inserted == 0 and entries:
@@ -142,8 +152,9 @@ class NightscoutAdapter(DataSourceAdapter):
         return SyncResult(
             source=self.source_name,
             cgm_count=cgm_inserted,
-            bolus_count=bolus_inserted,
+            bolus_count=bolus_inserted + carb_only_inserted,
             basal_count=basal_inserted,
+            site_changes_count=site_changes_inserted,
             profile_updated=profile_updated,
             status="success",
             latest_reading_ts=latest_ts,
@@ -168,7 +179,7 @@ class NightscoutAdapter(DataSourceAdapter):
                 if latest is None or ts > latest:
                     latest = ts
             except (ValueError, OSError):
-                pass
+                logger.warning("Could not parse epoch for max-timestamp calculation: %s", epoch)
         return latest
 
     def _store_cgm(self, db_path: Path, entries: list[dict]) -> int:
@@ -181,7 +192,12 @@ class NightscoutAdapter(DataSourceAdapter):
             try:
                 ts_clean = self._epoch_to_utc_str(float(epoch))
             except (ValueError, OSError):
-                logger.warning("Invalid epoch in Nightscout entry: %s", epoch)
+                logger.warning("Malformed epoch in Nightscout entry, skipping: %s", epoch)
+                continue
+            try:
+                self._validate_ts(ts_clean)
+            except ValueError:
+                logger.warning("Future-dated Nightscout CGM entry skipped (ts=%s)", ts_clean)
                 continue
             rows.append((ts_clean, float(sgv)))
         if not rows:
@@ -197,11 +213,13 @@ class NightscoutAdapter(DataSourceAdapter):
                 if existing:
                     continue
                 conn.execute(
-                    "INSERT OR IGNORE INTO cgm_readings (timestamp, glucose_mg_dl) VALUES (?, ?)",
-                    (ts, glucose),
+                    "INSERT OR IGNORE INTO cgm_readings (timestamp, glucose_mg_dl, source) VALUES (?, ?, ?)",
+                    (ts, glucose, self.source_name),
                 )
                 inserted += 1
         return inserted
+
+    _BOLUS_TYPE_MAP = {"Meal Bolus": "Food", "Combo Bolus": "Combo"}
 
     def _store_bolus(self, db_path: Path, treatments: list[dict]) -> int:
         rows = []
@@ -211,11 +229,17 @@ class NightscoutAdapter(DataSourceAdapter):
             ts = (t.get("created_at") or "").replace("Z", "").replace(".000", "")
             if not ts:
                 continue
+            try:
+                self._validate_ts(ts)
+            except ValueError:
+                logger.warning("Future-dated bolus treatment skipped (ts=%s)", ts)
+                continue
             insulin = t.get("insulin") or 0.0
             carbs = t.get("carbs") or 0.0
             glucose = t.get("glucose") or None
+            bolus_type = self._BOLUS_TYPE_MAP.get(t.get("eventType", ""), "Correction")
             rows.append((
-                ts, "Food" if t.get("eventType") == "Meal Bolus" else "Correction",
+                ts, bolus_type,
                 "Standard", glucose, float(insulin), float(insulin), 0.0,
                 "Completed", float(carbs) if carbs else None, self.source_name,
             ))
@@ -239,6 +263,11 @@ class NightscoutAdapter(DataSourceAdapter):
             ts = (t.get("created_at") or "").replace("Z", "").replace(".000", "")
             if not ts:
                 continue
+            try:
+                self._validate_ts(ts)
+            except ValueError:
+                logger.warning("Future-dated basal treatment skipped (ts=%s)", ts)
+                continue
             rate = t.get("rate") or 0.0
             duration = t.get("duration") or None
             rows.append((ts, float(rate), duration, "temp", self.source_name))
@@ -253,8 +282,72 @@ class NightscoutAdapter(DataSourceAdapter):
             )
             return cursor.rowcount
 
+    def _store_carb_only(self, db_path: Path, treatments: list[dict]) -> int:
+        """Store Carbs Only / Carb Correction treatments as bolus events with zero insulin."""
+        rows = []
+        for t in treatments:
+            if t.get("eventType") not in _TREATMENT_TYPES_CARB_ONLY:
+                continue
+            ts = (t.get("created_at") or "").replace("Z", "").replace(".000", "")
+            if not ts:
+                continue
+            try:
+                self._validate_ts(ts)
+            except ValueError:
+                logger.warning("Future-dated carb-only treatment skipped (ts=%s)", ts)
+                continue
+            carbs = t.get("carbs") or 0.0
+            if not carbs:
+                continue
+            rows.append((
+                ts, "Carb", "Standard", None,
+                0.0, 0.0, 0.0,
+                "Completed", float(carbs), self.source_name,
+            ))
+        if not rows:
+            return 0
+        with get_connection(db_path) as conn:
+            cursor = conn.executemany(
+                """INSERT OR IGNORE INTO bolus_events
+                   (timestamp, bolus_type, delivery_method, glucose_mg_dl,
+                    insulin_total, insulin_food, insulin_correction, completion_status, carbs_g, source)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                rows,
+            )
+            return cursor.rowcount
+
+    def _store_site_changes(self, db_path: Path, treatments: list[dict]) -> int:
+        """Store Site Change / Cannula Change / Reservoir Change treatments."""
+        rows = []
+        for t in treatments:
+            event_type = t.get("eventType") or ""
+            if event_type not in _TREATMENT_TYPES_SITE_CHANGE:
+                continue
+            ts = (t.get("created_at") or "").replace("Z", "").replace(".000", "")
+            if not ts:
+                continue
+            try:
+                self._validate_ts(ts)
+            except ValueError:
+                logger.warning("Future-dated site change treatment skipped (ts=%s)", ts)
+                continue
+            change_type = event_type.lower().replace(" ", "_")
+            note = t.get("notes") or t.get("note") or None
+            rows.append((ts, change_type, note, self.source_name))
+        if not rows:
+            return 0
+        with get_connection(db_path) as conn:
+            cursor = conn.executemany(
+                "INSERT OR IGNORE INTO site_changes (timestamp, change_type, note, source) VALUES (?, ?, ?, ?)",
+                rows,
+            )
+            return cursor.rowcount
+
     def _store_profile(self, db_path: Path, profile_data: dict) -> bool:
         if not profile_data:
+            return False
+        if not isinstance(profile_data, dict):
+            logger.warning("Nightscout profile response is not a dict (got %s), skipping", type(profile_data).__name__)
             return False
         default_name = profile_data.get("defaultProfile", "Default")
         store = profile_data.get("store", {})
@@ -263,9 +356,13 @@ class NightscoutAdapter(DataSourceAdapter):
             return False
 
         now = datetime.now(timezone.utc).isoformat()
-        carb_ratios = {item["time"]: item["value"] for item in profile.get("carbratio", [])}
-        sens = {item["time"]: item["value"] for item in profile.get("sens", [])}
-        basals = {item["time"]: item["value"] for item in profile.get("basal", [])}
+        try:
+            carb_ratios = {item["time"]: item["value"] for item in profile.get("carbratio", [])}
+            sens = {item["time"]: item["value"] for item in profile.get("sens", [])}
+            basals = {item["time"]: item["value"] for item in profile.get("basal", [])}
+        except KeyError as exc:
+            logger.warning("Nightscout profile has malformed entry, skipping profile storage: %s", exc)
+            return False
 
         all_times = sorted(set(carb_ratios) | set(sens) | set(basals))
         rows = []

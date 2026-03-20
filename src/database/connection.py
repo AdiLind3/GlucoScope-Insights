@@ -20,7 +20,8 @@ _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS cgm_readings (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     timestamp      TEXT    NOT NULL UNIQUE,
-    glucose_mg_dl  REAL    NOT NULL
+    glucose_mg_dl  REAL    NOT NULL,
+    source         TEXT
 );
 
 CREATE TABLE IF NOT EXISTS pump_bg_events (
@@ -94,6 +95,14 @@ CREATE TABLE IF NOT EXISTS sync_metadata (
     error_message    TEXT
 );
 
+CREATE TABLE IF NOT EXISTS site_changes (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    timestamp   TEXT    NOT NULL UNIQUE,
+    change_type TEXT    NOT NULL DEFAULT 'site',
+    note        TEXT,
+    source      TEXT    NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS daily_data_audit (
     date            TEXT    PRIMARY KEY,
     cgm_count       INTEGER NOT NULL DEFAULT 0,
@@ -110,6 +119,19 @@ CREATE TABLE IF NOT EXISTS daily_data_audit (
 """
 
 
+def _add_column_if_missing(conn: sqlite3.Connection, table: str, column: str, col_def: str) -> None:
+    """Add a column to an existing table only if it is not already present."""
+    existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+    if column not in existing:
+        try:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {col_def}")
+            logger.info("Migration: added column '%s' to table '%s'", column, table)
+        except sqlite3.OperationalError as exc:
+            raise RuntimeError(
+                f"Failed to add column '{column}' to table '{table}': {exc}"
+            ) from exc
+
+
 def init_db(db_path: Path = DEFAULT_DB_PATH) -> None:
     """Create all tables if they do not already exist."""
     logger.info("Initialising database at %s", db_path)
@@ -117,15 +139,21 @@ def init_db(db_path: Path = DEFAULT_DB_PATH) -> None:
     with sqlite3.connect(db_path) as conn:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript(_SCHEMA_SQL)
-        try:
-            conn.execute("ALTER TABLE bolus_events ADD COLUMN source TEXT NOT NULL DEFAULT 'unknown'")
-        except sqlite3.OperationalError:
-            pass  # column already exists
+        _add_column_if_missing(conn, "bolus_events", "source", "TEXT NOT NULL DEFAULT 'unknown'")
+        _add_column_if_missing(conn, "cgm_readings", "source", "TEXT")
         # Normalize legacy +00:00 timestamps written by old TandemAdapter
-        conn.execute(
+        result = conn.execute(
             "UPDATE cgm_readings SET timestamp = REPLACE(timestamp, '+00:00', '') "
             "WHERE timestamp LIKE '%+%'"
         )
+        if result.rowcount:
+            logger.info("Normalised %d legacy +00:00 timestamps in cgm_readings", result.rowcount)
+        result = conn.execute(
+            "UPDATE basal_events SET timestamp = REPLACE(timestamp, '+00:00', '') "
+            "WHERE timestamp LIKE '%+00:00%'"
+        )
+        if result.rowcount:
+            logger.info("Normalised %d legacy +00:00 timestamps in basal_events", result.rowcount)
         conn.commit()
     logger.info("Database ready.")
 

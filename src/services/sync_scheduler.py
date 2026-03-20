@@ -45,14 +45,20 @@ class SyncScheduler:
                 result.cgm_count,
             )
             if result.latest_reading_ts:
-                now = datetime.now(timezone.utc)
-                age = now - result.latest_reading_ts
-                if age.total_seconds() > self._stale_threshold_minutes * 60:
-                    logger.warning(
-                        "STALE DATA WARNING: Latest reading from %s is %.1f minutes old.",
+                ts = result.latest_reading_ts
+                if ts.tzinfo is None:
+                    logger.error(
+                        "Adapter '%s' returned naive latest_reading_ts — cannot compute data age",
                         result.source,
-                        age.total_seconds() / 60,
                     )
+                else:
+                    age = datetime.now(timezone.utc) - ts
+                    if age.total_seconds() > self._stale_threshold_minutes * 60:
+                        logger.warning(
+                            "STALE DATA WARNING: Latest reading from %s is %.1f minutes old.",
+                            result.source,
+                            age.total_seconds() / 60,
+                        )
         except Exception:
             logger.exception("Error during %s sync.", adapter.source_name)
 
@@ -86,19 +92,12 @@ class SyncScheduler:
             logger.info("Nightscout adapter not configured, skipping job.")
 
         if self._tandem_adapter and self._tandem_adapter.is_configured():
-            logger.info(
-                "Tandem is configured. Scheduling sync every %d minutes.",
-                self.tandem_sync_interval,
+            logger.warning(
+                "Tandem adapter is configured but has been retired — "
+                "Nightscout is now the authoritative source for all CGM data. "
+                "Tandem bolus/basal sync is disabled. Remove TANDEM_EMAIL/TANDEM_PASSWORD "
+                "from .env to suppress this warning."
             )
-            self._scheduler.add_job(
-                self._run_tandem_sync,
-                "interval",
-                minutes=self.tandem_sync_interval,
-                id="tandem_sync",
-                name="Tandem Sync",
-            )
-            # Run once immediately on startup
-            await self._run_tandem_sync()
         else:
             logger.info("Tandem adapter not configured, skipping job.")
 

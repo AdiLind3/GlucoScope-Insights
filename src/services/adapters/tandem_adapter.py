@@ -14,6 +14,7 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from src.database.connection import get_connection
 from src.services.data_source_base import DataSourceAdapter, SyncResult
@@ -22,8 +23,8 @@ logger = logging.getLogger(__name__)
 
 _EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tandem-sync")
 _SYNC_DAYS_DEFAULT = 1
-# Tandem device timestamps count seconds from this epoch
-_TANDEM_EPOCH = datetime(2008, 1, 1, tzinfo=timezone.utc)
+# Tandem device timestamps count seconds from this epoch (naive — device stores local time)
+_TANDEM_EPOCH = datetime(2008, 1, 1)
 
 _TCONNECTSYNC_INSTALL_HINT = (
     "tconnectsync not installed. Run: pip install tconnectsync setuptools==68.0.0"
@@ -87,66 +88,42 @@ class TandemAdapter(DataSourceAdapter):
             self._update_metadata(db_path, 0, "error", str(exc))
             return SyncResult(source=self.source_name, status="error", error=str(exc))
 
-        cgm_rows = self._normalize_cgm(events)
         bolus_rows = self._normalize_bolus(events)
         partial = False
+        basal_error: str | None = None
         try:
             basal_rows = self._normalize_basal(events)
         except Exception as exc:
-            logger.warning("Basal normalization failed entirely: %s", exc)
+            basal_error = str(exc)
+            logger.warning("Basal normalization failed entirely: %s", basal_error)
             basal_rows = []
             partial = True
 
-        latest_ts = self._max_cgm_timestamp(cgm_rows)
-        cgm_inserted = self._insert_cgm(db_path, cgm_rows)
         bolus_inserted = self._insert_bolus(db_path, bolus_rows)
         basal_inserted = self._insert_basal(db_path, basal_rows)
 
         status = "partial" if partial else "success"
-        total = cgm_inserted + bolus_inserted + basal_inserted
-        self._update_metadata(db_path, total, status, None)
+        total = bolus_inserted + basal_inserted
+        self._update_metadata(db_path, total, status, basal_error)
         logger.info(
-            "Tandem sync — cgm: %d, bolus: %d, basal: %d, status: %s",
-            cgm_inserted, bolus_inserted, basal_inserted, status,
+            "Tandem sync — cgm: skipped (NS authoritative), bolus: %d, basal: %d, status: %s",
+            bolus_inserted, basal_inserted, status,
         )
         return SyncResult(
             source=self.source_name,
-            cgm_count=cgm_inserted,
+            cgm_count=0,
             bolus_count=bolus_inserted,
             basal_count=basal_inserted,
             status=status,
-            latest_reading_ts=latest_ts,
         )
 
     @staticmethod
-    def _max_cgm_timestamp(cgm_rows: list[tuple]) -> datetime | None:
-        """Return the max timestamp from cgm_rows (each row is (ts_str, glucose))."""
-        latest: datetime | None = None
-        for row in cgm_rows:
-            try:
-                ts = datetime.fromisoformat(row[0])
-                if ts.tzinfo is None:
-                    ts = ts.replace(tzinfo=timezone.utc)
-                if latest is None or ts > latest:
-                    latest = ts
-            except (ValueError, IndexError):
-                pass
-        return latest
-
-    @staticmethod
-    def _tandem_ts(raw_seconds: int) -> str:
-        """Convert Tandem device epoch (seconds since 2008-01-01 UTC) to naive UTC ISO string."""
-        return (_TANDEM_EPOCH + timedelta(seconds=raw_seconds)).strftime("%Y-%m-%dT%H:%M:%S")
-
-    def _normalize_cgm(self, events: list) -> list[tuple]:
-        """Extract CGM readings from LidCgmDataG7 events."""
-        rows = []
-        for e in events:
-            if not hasattr(e, "currentglucosedisplayvalue"):
-                continue
-            ts = self._tandem_ts(e.egvTimestamp)
-            rows.append((ts, float(e.currentglucosedisplayvalue)))
-        return rows
+    def _tandem_ts(raw_seconds: int, tz_name: str = "UTC") -> str:
+        """Convert Tandem device epoch (local seconds since 2008-01-01) to UTC ISO string."""
+        naive_local = _TANDEM_EPOCH + timedelta(seconds=raw_seconds)
+        local_aware = naive_local.replace(tzinfo=ZoneInfo(tz_name))
+        utc_dt = local_aware.astimezone(timezone.utc)
+        return utc_dt.strftime("%Y-%m-%dT%H:%M:%S")
 
     @staticmethod
     def _extract_carbs(e) -> float | None:
@@ -172,7 +149,12 @@ class TandemAdapter(DataSourceAdapter):
                 continue
             if not e.deliveredTotal:
                 continue  # cancelled or not-yet-delivered bolus
-            ts = self._tandem_ts(e.raw.timestampRaw)
+            ts = self._tandem_ts(e.raw.timestampRaw, self._timezone)
+            try:
+                self._validate_ts(ts)
+            except ValueError:
+                logger.warning("Skipping bolus event with future timestamp: %s", ts)
+                continue
             insulin = e.deliveredTotal / 1000.0
             correction = (e.correction or 0) / 1000.0
             food = max(insulin - correction, 0.0)
@@ -188,7 +170,8 @@ class TandemAdapter(DataSourceAdapter):
             if not hasattr(e, "commandedbasalrate"):
                 continue
             try:
-                ts = self._tandem_ts(e.raw.timestampRaw)
+                ts = self._tandem_ts(e.raw.timestampRaw, self._timezone)
+                self._validate_ts(ts)
                 rate = e.commandedbasalrate
                 base = getattr(e, "basebasalrate", None)
                 basal_type = "scheduled" if base is not None and abs(rate - base) < 0.001 else "temp"
@@ -199,26 +182,6 @@ class TandemAdapter(DataSourceAdapter):
         if skipped:
             logger.warning("Skipped %d basal events due to parse errors", skipped)
         return rows
-
-    def _insert_cgm(self, db_path: Path, rows: list[tuple]) -> int:
-        if not rows:
-            return 0
-        inserted = 0
-        with get_connection(db_path) as conn:
-            for ts, glucose in rows:
-                existing = conn.execute(
-                    "SELECT 1 FROM cgm_readings "
-                    "WHERE ABS(strftime('%s', timestamp) - strftime('%s', ?)) < 60",
-                    (ts,),
-                ).fetchone()
-                if existing:
-                    continue
-                conn.execute(
-                    "INSERT OR IGNORE INTO cgm_readings (timestamp, glucose_mg_dl) VALUES (?, ?)",
-                    (ts, glucose),
-                )
-                inserted += 1
-        return inserted
 
     def _insert_bolus(self, db_path: Path, rows: list[tuple]) -> int:
         if not rows:
