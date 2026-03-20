@@ -132,9 +132,9 @@ NS_SGV_ENTRIES = [
 
 NS_TREATMENTS = [
     {
-        "eventType": "Meal Bolus",
+        "eventType": "Combo Bolus",
         "insulin": 3.5,
-        "carbs": 30,
+        "carbs": None,
         "created_at": "2020-01-01T08:05:00.000Z",
         "glucose": 110,
     },
@@ -148,6 +148,16 @@ NS_TREATMENTS = [
         "eventType": "Carb Correction",
         "carbs": 15,
         "created_at": "2020-01-01T14:00:00.000Z",
+    },
+    {
+        "eventType": "Carbs Only",
+        "carbs": 20,
+        "created_at": "2020-01-01T15:00:00.000Z",
+    },
+    {
+        "eventType": "Site Change",
+        "created_at": "2020-01-01T07:00:00.000Z",
+        "notes": "morning site change",
     },
 ]
 
@@ -164,8 +174,9 @@ NS_PROFILE = {
 }
 
 EXPECTED_NS_CGM_COUNT = len(NS_SGV_ENTRIES)
-EXPECTED_NS_BOLUS_COUNT = 1  # only "Meal Bolus" maps to a bolus event
+EXPECTED_NS_BOLUS_COUNT = 3  # Meal Bolus + Carb Correction + Carbs Only
 EXPECTED_NS_BASAL_COUNT = 1  # only "Temp Basal" maps to a basal event
+EXPECTED_NS_SITE_CHANGE_COUNT = 1  # only "Site Change" maps to a site_changes event
 
 # ---------------------------------------------------------------------------
 # Tandem pump_events fixture data

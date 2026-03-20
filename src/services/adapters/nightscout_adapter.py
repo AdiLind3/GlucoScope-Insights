@@ -15,8 +15,10 @@ from src.services.data_source_base import DataSourceAdapter, SyncResult
 logger = logging.getLogger(__name__)
 
 _TIMEOUT = 15.0
-_TREATMENT_TYPES_BOLUS = {"Meal Bolus", "Correction Bolus", "SMB"}
+_TREATMENT_TYPES_BOLUS = {"Meal Bolus", "Correction Bolus", "SMB", "Combo Bolus"}
 _TREATMENT_TYPES_BASAL = {"Temp Basal"}
+_TREATMENT_TYPES_CARB_ONLY = {"Carbs Only", "Carb Correction"}
+_TREATMENT_TYPES_SITE_CHANGE = {"Site Change", "Cannula Change", "Reservoir Change"}
 
 
 class NightscoutAdapter(DataSourceAdapter):
@@ -119,16 +121,20 @@ class NightscoutAdapter(DataSourceAdapter):
         cgm_inserted = self._store_cgm(db_path, entries)
         bolus_inserted = self._store_bolus(db_path, treatments)
         basal_inserted = self._store_basal(db_path, treatments)
+        carb_only_inserted = self._store_carb_only(db_path, treatments)
+        site_changes_inserted = self._store_site_changes(db_path, treatments)
         profile_updated = self._store_profile(db_path, profile_data)
 
-        total = cgm_inserted + bolus_inserted + basal_inserted
+        total = cgm_inserted + bolus_inserted + basal_inserted + carb_only_inserted + site_changes_inserted
         self._update_metadata(db_path, total, "success", None)
         logger.info(
-            "Nightscout sync — entries_fetched: %d, cgm_inserted: %d, bolus: %d, basal: %d, latest_ts: %s",
+            "Nightscout sync — entries_fetched: %d, cgm: %d, bolus: %d, basal: %d, carb_only: %d, site_changes: %d, latest_ts: %s",
             len(entries),
             cgm_inserted,
             bolus_inserted,
             basal_inserted,
+            carb_only_inserted,
+            site_changes_inserted,
             latest_ts.isoformat() if latest_ts else "none",
         )
         if cgm_inserted == 0 and entries:
@@ -142,8 +148,9 @@ class NightscoutAdapter(DataSourceAdapter):
         return SyncResult(
             source=self.source_name,
             cgm_count=cgm_inserted,
-            bolus_count=bolus_inserted,
+            bolus_count=bolus_inserted + carb_only_inserted,
             basal_count=basal_inserted,
+            site_changes_count=site_changes_inserted,
             profile_updated=profile_updated,
             status="success",
             latest_reading_ts=latest_ts,
@@ -257,6 +264,55 @@ class NightscoutAdapter(DataSourceAdapter):
                 """INSERT OR IGNORE INTO basal_events
                    (timestamp, basal_rate, duration_mins, basal_type, source)
                    VALUES (?, ?, ?, ?, ?)""",
+                rows,
+            )
+            return cursor.rowcount
+
+    def _store_carb_only(self, db_path: Path, treatments: list[dict]) -> int:
+        """Store Carbs Only / Carb Correction treatments as bolus events with zero insulin."""
+        rows = []
+        for t in treatments:
+            if t.get("eventType") not in _TREATMENT_TYPES_CARB_ONLY:
+                continue
+            ts = (t.get("created_at") or "").replace("Z", "").replace(".000", "")
+            if not ts:
+                continue
+            carbs = t.get("carbs") or 0.0
+            rows.append((
+                ts, "Carb", "Standard", None,
+                0.0, 0.0, 0.0,
+                "Completed", float(carbs), self.source_name,
+            ))
+        if not rows:
+            return 0
+        with get_connection(db_path) as conn:
+            cursor = conn.executemany(
+                """INSERT OR IGNORE INTO bolus_events
+                   (timestamp, bolus_type, delivery_method, glucose_mg_dl,
+                    insulin_total, insulin_food, insulin_correction, completion_status, carbs_g, source)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                rows,
+            )
+            return cursor.rowcount
+
+    def _store_site_changes(self, db_path: Path, treatments: list[dict]) -> int:
+        """Store Site Change / Cannula Change / Reservoir Change treatments."""
+        rows = []
+        for t in treatments:
+            event_type = t.get("eventType") or ""
+            if event_type not in _TREATMENT_TYPES_SITE_CHANGE:
+                continue
+            ts = (t.get("created_at") or "").replace("Z", "").replace(".000", "")
+            if not ts:
+                continue
+            change_type = event_type.lower().replace(" ", "_")
+            note = t.get("notes") or t.get("note") or None
+            rows.append((ts, change_type, note, self.source_name))
+        if not rows:
+            return 0
+        with get_connection(db_path) as conn:
+            cursor = conn.executemany(
+                "INSERT OR IGNORE INTO site_changes (timestamp, change_type, note, source) VALUES (?, ?, ?, ?)",
                 rows,
             )
             return cursor.rowcount

@@ -15,6 +15,7 @@ from tests.conftest import (
     EXPECTED_NS_CGM_COUNT,
     EXPECTED_NS_BOLUS_COUNT,
     EXPECTED_NS_BASAL_COUNT,
+    EXPECTED_NS_SITE_CHANGE_COUNT,
 )
 
 
@@ -313,3 +314,120 @@ class TestNightscoutAdapterSync:
         # NS entry at :00 (1577836800000 ms = 2020-01-01T00:00:00 UTC)
         count = adapter._store_cgm(db, [{"sgv": 100, "date": 1577836800000}])
         assert count == 0
+
+
+class TestNightscoutAdapterCarbOnly:
+    """Carbs-only treatments (no bolus) must be stored in bolus_events with insulin=0."""
+
+    def _make_mock_client(self, treatments):
+        async def mock_get(url, **kwargs):
+            mock_resp = MagicMock()
+            mock_resp.status_code = 200
+            if "entries" in url:
+                mock_resp.json = MagicMock(return_value=[])
+            elif "treatments" in url:
+                mock_resp.json = MagicMock(return_value=treatments)
+            elif "profile" in url:
+                mock_resp.json = MagicMock(return_value={})
+            else:
+                mock_resp.json = MagicMock(return_value=[])
+            return mock_resp
+
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.get = AsyncMock(side_effect=mock_get)
+        return mock_client
+
+    @pytest.mark.asyncio
+    async def test_carb_correction_stored_as_bolus_event(self, adapter, db) -> None:
+        treatments = [{"eventType": "Carb Correction", "carbs": 15, "created_at": "2020-01-01T14:00:00.000Z"}]
+        mock_client = self._make_mock_client(treatments)
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            result = await adapter.sync(db_path=db)
+        assert result.bolus_count == 1
+
+    @pytest.mark.asyncio
+    async def test_carbs_only_stored_as_bolus_event(self, adapter, db) -> None:
+        treatments = [{"eventType": "Carbs Only", "carbs": 20, "created_at": "2020-01-01T15:00:00.000Z"}]
+        mock_client = self._make_mock_client(treatments)
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            result = await adapter.sync(db_path=db)
+        assert result.bolus_count == 1
+
+    def test_carb_only_event_has_zero_insulin(self, adapter, db) -> None:
+        treatments = [{"eventType": "Carbs Only", "carbs": 20, "created_at": "2020-01-01T15:00:00.000Z"}]
+        adapter._store_carb_only(db, treatments)
+        with sqlite3.connect(db) as conn:
+            row = conn.execute("SELECT insulin_total FROM bolus_events WHERE timestamp = '2020-01-01T15:00:00'").fetchone()
+        assert row[0] == 0.0
+
+    def test_carb_only_event_carbs_g_stored(self, adapter, db) -> None:
+        treatments = [{"eventType": "Carbs Only", "carbs": 20, "created_at": "2020-01-01T15:00:00.000Z"}]
+        adapter._store_carb_only(db, treatments)
+        with sqlite3.connect(db) as conn:
+            row = conn.execute("SELECT carbs_g FROM bolus_events WHERE timestamp = '2020-01-01T15:00:00'").fetchone()
+        assert row[0] == 20.0
+
+
+class TestNightscoutAdapterSiteChanges:
+    """Site Change treatments must be stored in the site_changes table."""
+
+    def _make_mock_client(self, treatments):
+        async def mock_get(url, **kwargs):
+            mock_resp = MagicMock()
+            mock_resp.status_code = 200
+            if "entries" in url:
+                mock_resp.json = MagicMock(return_value=[])
+            elif "treatments" in url:
+                mock_resp.json = MagicMock(return_value=treatments)
+            elif "profile" in url:
+                mock_resp.json = MagicMock(return_value={})
+            else:
+                mock_resp.json = MagicMock(return_value=[])
+            return mock_resp
+
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.get = AsyncMock(side_effect=mock_get)
+        return mock_client
+
+    @pytest.mark.asyncio
+    async def test_site_change_count_in_sync_result(self, adapter, db) -> None:
+        treatments = [{"eventType": "Site Change", "created_at": "2020-01-01T07:00:00.000Z"}]
+        mock_client = self._make_mock_client(treatments)
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            result = await adapter.sync(db_path=db)
+        assert result.site_changes_count == EXPECTED_NS_SITE_CHANGE_COUNT
+
+    @pytest.mark.asyncio
+    async def test_site_change_stored_in_db(self, adapter, db) -> None:
+        treatments = [{"eventType": "Site Change", "created_at": "2020-01-01T07:00:00.000Z"}]
+        mock_client = self._make_mock_client(treatments)
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            await adapter.sync(db_path=db)
+        with sqlite3.connect(db) as conn:
+            count = conn.execute("SELECT COUNT(*) FROM site_changes").fetchone()[0]
+        assert count == 1
+
+    def test_site_change_source_is_nightscout(self, adapter, db) -> None:
+        treatments = [{"eventType": "Site Change", "created_at": "2020-01-01T07:00:00.000Z"}]
+        adapter._store_site_changes(db, treatments)
+        with sqlite3.connect(db) as conn:
+            row = conn.execute("SELECT source FROM site_changes LIMIT 1").fetchone()
+        assert row[0] == "nightscout"
+
+    def test_cannula_change_stored_as_site_change(self, adapter, db) -> None:
+        treatments = [{"eventType": "Cannula Change", "created_at": "2020-01-01T07:00:00.000Z"}]
+        adapter._store_site_changes(db, treatments)
+        with sqlite3.connect(db) as conn:
+            count = conn.execute("SELECT COUNT(*) FROM site_changes").fetchone()[0]
+        assert count == 1
+
+    @pytest.mark.asyncio
+    async def test_full_sync_site_change_count(self, adapter, db) -> None:
+        mock_client = self._make_mock_client(NS_TREATMENTS)
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            result = await adapter.sync(db_path=db)
+        assert result.site_changes_count == EXPECTED_NS_SITE_CHANGE_COUNT

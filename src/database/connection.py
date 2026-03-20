@@ -95,6 +95,14 @@ CREATE TABLE IF NOT EXISTS sync_metadata (
     error_message    TEXT
 );
 
+CREATE TABLE IF NOT EXISTS site_changes (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    timestamp   TEXT    NOT NULL UNIQUE,
+    change_type TEXT    NOT NULL DEFAULT 'site',
+    note        TEXT,
+    source      TEXT    NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS daily_data_audit (
     date            TEXT    PRIMARY KEY,
     cgm_count       INTEGER NOT NULL DEFAULT 0,

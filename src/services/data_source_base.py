@@ -22,6 +22,7 @@ class SyncResult:
     cgm_count: int = 0
     bolus_count: int = 0
     basal_count: int = 0
+    site_changes_count: int = 0
     profile_updated: bool = False
     status: str = "success"
     error: str | None = None
