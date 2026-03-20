@@ -9,7 +9,6 @@ import pytest
 from src.services.data_source_base import SyncResult
 from tests.conftest import (
     TANDEM_PUMP_EVENTS,
-    EXPECTED_TANDEM_CGM_COUNT,
     EXPECTED_TANDEM_BOLUS_COUNT,
     EXPECTED_TANDEM_BASAL_COUNT,
 )
@@ -109,13 +108,6 @@ class TestTandemAdapterSync:
         return mock_api
 
     @pytest.mark.asyncio
-    async def test_sync_parses_cgm_events(self, adapter, db) -> None:
-        mock_api = self._make_mock_api()
-        with patch.object(adapter, "_get_api", return_value=mock_api):
-            result = await adapter.sync(db_path=db)
-        assert result.cgm_count == EXPECTED_TANDEM_CGM_COUNT
-
-    @pytest.mark.asyncio
     async def test_sync_parses_bolus_events(self, adapter, db) -> None:
         mock_api = self._make_mock_api()
         with patch.object(adapter, "_get_api", return_value=mock_api):
@@ -135,17 +127,6 @@ class TestTandemAdapterSync:
         with patch.object(adapter, "_get_api", return_value=mock_api):
             result = await adapter.sync(db_path=db)
         assert result.status == "success"
-
-    @pytest.mark.asyncio
-    async def test_sync_cgm_stored_in_db(self, adapter, db) -> None:
-        mock_api = self._make_mock_api()
-        with patch.object(adapter, "_get_api", return_value=mock_api):
-            await adapter.sync(db_path=db)
-        with sqlite3.connect(db) as conn:
-            count = conn.execute(
-                "SELECT COUNT(*) FROM cgm_readings"
-            ).fetchone()[0]
-        assert count == EXPECTED_TANDEM_CGM_COUNT
 
     @pytest.mark.asyncio
     async def test_sync_basal_type_scheduled_is_stored(self, adapter, db) -> None:
@@ -182,8 +163,10 @@ class TestTandemAdapterSync:
             await adapter.sync(db_path=db)
         mock_api2 = self._make_mock_api()
         with patch.object(adapter, "_get_api", return_value=mock_api2):
-            result2 = await adapter.sync(db_path=db)
-        assert result2.cgm_count == 0
+            await adapter.sync(db_path=db)
+        with sqlite3.connect(db) as conn:
+            count = conn.execute("SELECT COUNT(*) FROM bolus_events").fetchone()[0]
+        assert count == EXPECTED_TANDEM_BOLUS_COUNT
 
     @pytest.mark.asyncio
     async def test_sync_partial_failure_still_stores_available_data(
@@ -273,17 +256,12 @@ class TestTandemAdapterSync:
         assert TandemAdapter._extract_carbs(event) == 30.0
 
     @pytest.mark.asyncio
-    async def test_sync_latest_reading_ts_is_max_cgm_timestamp(self, adapter, db) -> None:
-        from datetime import datetime, timezone
-        from src.services.adapters.tandem_adapter import TandemAdapter
-
+    async def test_sync_latest_reading_ts_is_none(self, adapter, db) -> None:
         mock_api = self._make_mock_api()
         with patch.object(adapter, "_get_api", return_value=mock_api):
             result = await adapter.sync(db_path=db)
-        # TANDEM_PUMP_EVENTS has CGM at egv_ts=378576000 and 378576300; max is 378576300
-        # _max_cgm_timestamp always returns UTC-aware; _tandem_ts now returns naive string
-        expected = datetime.fromisoformat(TandemAdapter._tandem_ts(378576300)).replace(tzinfo=timezone.utc)
-        assert result.latest_reading_ts == expected
+        # Tandem no longer inserts CGM, so there is no latest CGM timestamp to report
+        assert result.latest_reading_ts is None
 
 
 class TestTandemTimestampFormat:
@@ -299,26 +277,23 @@ class TestTandemTimestampFormat:
         ts = TandemAdapter._tandem_ts(0)
         assert ts == "2008-01-01T00:00:00"
 
-    def test_insert_cgm_skips_reading_within_60_seconds(self, temp_db_path) -> None:
+    def test_tandem_ts_jerusalem_winter_converts_to_utc(self) -> None:
         from src.services.adapters.tandem_adapter import TandemAdapter
-        from src.database.connection import init_db
 
-        init_db(temp_db_path)
-        a = TandemAdapter(email="a@b.com", password="pass")
-        a._insert_cgm(temp_db_path, [("2026-03-13T00:00:00", 100.0)])
-        a._insert_cgm(temp_db_path, [("2026-03-13T00:00:30", 100.0)])  # 30s later
-        with sqlite3.connect(temp_db_path) as conn:
-            count = conn.execute("SELECT COUNT(*) FROM cgm_readings").fetchone()[0]
-        assert count == 1
+        # raw_seconds=0 → device reads 2008-01-01T00:00:00 Jerusalem (UTC+2 winter)
+        # correct UTC is 2007-12-31T22:00:00 — exactly 2 hours earlier
+        # If wrong (treats as UTC), result would be "2008-01-01T00:00:00"
+        result = TandemAdapter._tandem_ts(0, "Asia/Jerusalem")
+        assert result == "2007-12-31T22:00:00"
 
-    def test_insert_cgm_keeps_reading_outside_60_seconds(self, temp_db_path) -> None:
-        from src.services.adapters.tandem_adapter import TandemAdapter
-        from src.database.connection import init_db
+    @pytest.mark.asyncio
+    async def test_sync_cgm_count_is_always_zero(self, adapter, db) -> None:
+        from unittest.mock import MagicMock
 
-        init_db(temp_db_path)
-        a = TandemAdapter(email="a@b.com", password="pass")
-        a._insert_cgm(temp_db_path, [("2026-03-13T00:00:00", 100.0)])
-        a._insert_cgm(temp_db_path, [("2026-03-13T00:01:30", 102.0)])  # 90s later
-        with sqlite3.connect(temp_db_path) as conn:
-            count = conn.execute("SELECT COUNT(*) FROM cgm_readings").fetchone()[0]
-        assert count == 2
+        mock_api = MagicMock()
+        mock_api.pump_event_metadata.return_value = [{"tconnectDeviceId": "test-device-01"}]
+        mock_api.pump_events.return_value = TANDEM_PUMP_EVENTS
+        with patch.object(adapter, "_get_api", return_value=mock_api):
+            result = await adapter.sync(db_path=db)
+        # Tandem never inserts CGM — NS is the authoritative CGM source
+        assert result.cgm_count == 0

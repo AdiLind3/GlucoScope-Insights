@@ -226,7 +226,7 @@ TANDEM_PUMP_EVENTS = [
     _TandemBasalEvent(commanded=0.50, base=0.85, ts=378550800),  # temp
 ]
 
-EXPECTED_TANDEM_CGM_COUNT = 2
+EXPECTED_TANDEM_CGM_COUNT = 0  # Tandem no longer inserts CGM — NS is the authoritative source
 EXPECTED_TANDEM_BOLUS_COUNT = 1
 EXPECTED_TANDEM_BASAL_COUNT = 2
 

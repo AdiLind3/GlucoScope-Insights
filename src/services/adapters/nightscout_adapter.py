@@ -3,7 +3,7 @@
 import hashlib
 import logging
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -157,6 +157,13 @@ class NightscoutAdapter(DataSourceAdapter):
         )
 
     @staticmethod
+    def _validate_ts(ts: str) -> None:
+        """Raise ValueError if ts is more than 60 seconds in the future (UTC)."""
+        dt = datetime.strptime(ts, "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+        if dt > datetime.now(timezone.utc) + timedelta(seconds=60):
+            raise ValueError(f"timestamp {ts} is more than 60s in the future — likely timezone bug")
+
+    @staticmethod
     def _max_cgm_timestamp(entries: list[dict]) -> datetime | None:
         latest: datetime | None = None
         for entry in entries:
@@ -180,8 +187,9 @@ class NightscoutAdapter(DataSourceAdapter):
                 continue
             try:
                 ts_clean = self._epoch_to_utc_str(float(epoch))
+                self._validate_ts(ts_clean)
             except (ValueError, OSError):
-                logger.warning("Invalid epoch in Nightscout entry: %s", epoch)
+                logger.warning("Invalid or future-dated Nightscout entry skipped: %s", epoch)
                 continue
             rows.append((ts_clean, float(sgv)))
         if not rows:
@@ -197,8 +205,8 @@ class NightscoutAdapter(DataSourceAdapter):
                 if existing:
                     continue
                 conn.execute(
-                    "INSERT OR IGNORE INTO cgm_readings (timestamp, glucose_mg_dl) VALUES (?, ?)",
-                    (ts, glucose),
+                    "INSERT OR IGNORE INTO cgm_readings (timestamp, glucose_mg_dl, source) VALUES (?, ?, ?)",
+                    (ts, glucose, self.source_name),
                 )
                 inserted += 1
         return inserted
