@@ -90,10 +90,12 @@ class TandemAdapter(DataSourceAdapter):
 
         bolus_rows = self._normalize_bolus(events)
         partial = False
+        basal_error: str | None = None
         try:
             basal_rows = self._normalize_basal(events)
         except Exception as exc:
-            logger.warning("Basal normalization failed entirely: %s", exc)
+            basal_error = str(exc)
+            logger.warning("Basal normalization failed entirely: %s", basal_error)
             basal_rows = []
             partial = True
 
@@ -102,7 +104,7 @@ class TandemAdapter(DataSourceAdapter):
 
         status = "partial" if partial else "success"
         total = bolus_inserted + basal_inserted
-        self._update_metadata(db_path, total, status, None)
+        self._update_metadata(db_path, total, status, basal_error)
         logger.info(
             "Tandem sync — cgm: skipped (NS authoritative), bolus: %d, basal: %d, status: %s",
             bolus_inserted, basal_inserted, status,
@@ -122,13 +124,6 @@ class TandemAdapter(DataSourceAdapter):
         local_aware = naive_local.replace(tzinfo=ZoneInfo(tz_name))
         utc_dt = local_aware.astimezone(timezone.utc)
         return utc_dt.strftime("%Y-%m-%dT%H:%M:%S")
-
-    @staticmethod
-    def _validate_ts(ts: str) -> None:
-        """Raise ValueError if ts is more than 60 seconds in the future (UTC)."""
-        dt = datetime.strptime(ts, "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
-        if dt > datetime.now(timezone.utc) + timedelta(seconds=60):
-            raise ValueError(f"timestamp {ts} is more than 60s in the future — likely timezone bug")
 
     @staticmethod
     def _extract_carbs(e) -> float | None:

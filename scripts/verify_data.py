@@ -23,7 +23,8 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
+logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+logger = logging.getLogger(__name__)
 
 DB_PATH = "glucovision.db"
 
@@ -54,7 +55,7 @@ async def verify() -> None:
     ns_url = os.getenv("NIGHTSCOUT_URL", "").rstrip("/")
     ns_secret = os.getenv("NIGHTSCOUT_API_SECRET", "")
     if not ns_url or not ns_secret:
-        print("ERROR: NIGHTSCOUT_URL and NIGHTSCOUT_API_SECRET must be set in .env")
+        logger.error("NIGHTSCOUT_URL and NIGHTSCOUT_API_SECRET must be set in .env")
         return
 
     now = datetime.now(timezone.utc)
@@ -62,7 +63,7 @@ async def verify() -> None:
     since_str = since.strftime("%Y-%m-%dT%H:%M:%S")
     since_z = since_str + "Z"
 
-    print(f"--- Verification for period starting {since_str} ---")
+    logger.info("--- Verification for period starting %s ---", since_str)
 
     with sqlite3.connect(DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
@@ -73,7 +74,7 @@ async def verify() -> None:
 
     db_cgm = {(row["timestamp"], float(row["glucose_mg_dl"])) for row in db_rows}
     db_readings = [float(row["glucose_mg_dl"]) for row in db_rows]
-    print(f"[Local DB] CGM Count: {len(db_rows)}")
+    logger.info("[Local DB] CGM Count: %d", len(db_rows))
 
     async with httpx.AsyncClient(timeout=30.0) as client:
         resp = await client.get(
@@ -95,16 +96,16 @@ async def verify() -> None:
             except (ValueError, TypeError):
                 pass
 
-    print(f"[Nightscout] CGM Count: {len(ns_cgm)}")
+    logger.info("[Nightscout] CGM Count: %d", len(ns_cgm))
 
     exact_matches = len(db_cgm & ns_cgm)
     db_only = len(db_cgm - ns_cgm)
     ns_only = len(ns_cgm - db_cgm)
 
-    print(f"\n--- Duplication & Continuity Analysis ---")
-    print(f"Exact Matches: {exact_matches}")
-    print(f"In DB but not in NS (potential duplicates/shifted): {db_only}")
-    print(f"In NS but not in DB: {ns_only}")
+    logger.info("--- Duplication & Continuity Analysis ---")
+    logger.info("Exact Matches: %d", exact_matches)
+    logger.info("In DB but not in NS (potential duplicates/shifted): %d", db_only)
+    logger.info("In NS but not in DB: %d", ns_only)
 
     intervals = []
     for i in range(1, len(db_rows)):
@@ -113,26 +114,32 @@ async def verify() -> None:
         intervals.append((t2 - t1).total_seconds() / 60.0)
 
     c = Counter(round(x, 1) for x in intervals)
-    print("\nLocal DB Interval Distribution (Top 3):")
+    logger.info("Local DB Interval Distribution (Top 3):")
     for k, v in c.most_common(3):
-        print(f"  {k} mins: {v} times")
+        logger.info("  %s mins: %d times", k, v)
 
-    print("\n--- Metrics Comparison ---")
+    logger.info("--- Metrics Comparison ---")
     db_tir = _calc_tir(db_readings)
     ns_tir = _calc_tir(ns_readings)
 
-    print("Local DB TIR:")
+    logger.info("Local DB TIR:")
     for k, v in db_tir.items():
-        print(f"  {k}: {v}")
+        logger.info("  %s: %s", k, v)
 
-    print("\nNightscout (True) TIR:")
+    logger.info("Nightscout (True) TIR:")
     for k, v in ns_tir.items():
-        print(f"  {k}: {v}")
+        logger.info("  %s: %s", k, v)
 
     if db_readings:
-        print(f"\nLocal DB Mean: {statistics.mean(db_readings):.1f} mg/dL, SD: {statistics.stdev(db_readings):.1f}")
+        logger.info(
+            "Local DB Mean: %.1f mg/dL, SD: %.1f",
+            statistics.mean(db_readings), statistics.stdev(db_readings),
+        )
     if ns_readings:
-        print(f"Nightscout Mean: {statistics.mean(ns_readings):.1f} mg/dL, SD: {statistics.stdev(ns_readings):.1f}")
+        logger.info(
+            "Nightscout Mean: %.1f mg/dL, SD: %.1f",
+            statistics.mean(ns_readings), statistics.stdev(ns_readings),
+        )
 
 
 if __name__ == "__main__":

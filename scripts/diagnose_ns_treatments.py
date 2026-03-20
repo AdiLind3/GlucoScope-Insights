@@ -54,18 +54,21 @@ def main() -> None:
         et = t.get("eventType") or "(missing)"
         event_types[et] += 1
 
-    print("\n--- eventType distribution (last 500 treatments) ---")
+    logger.info("--- eventType distribution (last 500 treatments) ---")
     for et, count in event_types.most_common():
-        print(f"  {count:4d}  {et}")
+        logger.info("  %4d  %s", count, et)
 
-    print("\n--- sample Meal Bolus / Correction Bolus (if any) ---")
+    logger.info("--- sample Meal Bolus / Correction Bolus (if any) ---")
     for t in treatments:
         et = t.get("eventType") or ""
         if "bolus" in et.lower() or "meal" in et.lower():
-            print(f"  eventType={et!r}  insulin={t.get('insulin')}  carbs={t.get('carbs')}  created_at={t.get('created_at')}")
+            logger.info(
+                "  eventType=%r  insulin=%s  carbs=%s  created_at=%s",
+                et, t.get("insulin"), t.get("carbs"), t.get("created_at"),
+            )
             break
     else:
-        print("  (none found in sample — check eventType list above)")
+        logger.info("  (none found in sample — check eventType list above)")
 
 
 if __name__ == "__main__":

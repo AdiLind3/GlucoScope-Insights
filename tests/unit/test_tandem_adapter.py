@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """TDD tests for TandemAdapter — tconnectsync mocked throughout."""
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -175,7 +176,6 @@ class TestTandemAdapterSync:
         """If basal fetch raises, CGM and bolus still stored; status=partial."""
         events_no_basal = [e for e in TANDEM_PUMP_EVENTS if not hasattr(e, "commandedbasalrate")]
         mock_api = self._make_mock_api(pump_events=events_no_basal)
-        # Simulate basal normalization raising an error by patching the normalizer
         with patch.object(adapter, "_get_api", return_value=mock_api):
             with patch.object(
                 adapter,
@@ -183,7 +183,7 @@ class TestTandemAdapterSync:
                 side_effect=ValueError("basal parse error"),
             ):
                 result = await adapter.sync(db_path=db)
-        assert result.status in ("partial", "success")
+        assert result.status == "partial"
 
     @pytest.mark.asyncio
     async def test_sync_updates_sync_metadata_on_success(self, adapter, db) -> None:
@@ -220,17 +220,6 @@ class TestTandemAdapterSync:
         with sqlite3.connect(db) as conn:
             source = conn.execute("SELECT source FROM bolus_events LIMIT 1").fetchone()[0]
         assert source == "tandem"
-
-    @pytest.mark.asyncio
-    async def test_bolus_carbs_stored_when_available(self, adapter, db) -> None:
-        mock_api = self._make_mock_api()
-        with patch.object(adapter, "_get_api", return_value=mock_api):
-            await adapter.sync(db_path=db)
-        with sqlite3.connect(db) as conn:
-            carbs = conn.execute(
-                "SELECT carbs_g FROM bolus_events WHERE carbs_g IS NOT NULL LIMIT 1"
-            ).fetchone()
-        assert carbs is not None
 
     @pytest.mark.asyncio
     async def test_bolus_carbs_value_matches_event(self, adapter, db) -> None:
@@ -297,3 +286,45 @@ class TestTandemTimestampFormat:
             result = await adapter.sync(db_path=db)
         # Tandem never inserts CGM — NS is the authoritative CGM source
         assert result.cgm_count == 0
+
+
+class TestTandemAdapterValidation:
+    """Tests for timestamp validation guards."""
+
+    def test_validate_ts_raises_for_future_timestamp(self) -> None:
+        from datetime import datetime, timedelta, timezone
+        from src.services.adapters.tandem_adapter import TandemAdapter
+
+        future = (datetime.now(timezone.utc) + timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M:%S")
+        with pytest.raises(ValueError):
+            TandemAdapter._validate_ts(future)
+
+    def test_validate_ts_passes_for_current_timestamp(self) -> None:
+        from datetime import datetime, timezone
+        from src.services.adapters.tandem_adapter import TandemAdapter
+
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+        TandemAdapter._validate_ts(now)  # must not raise
+
+    def test_normalize_bolus_skips_future_timestamp(self) -> None:
+        from datetime import datetime, timedelta, timezone
+        from src.services.adapters.tandem_adapter import TandemAdapter, _TANDEM_EPOCH
+        from tests.conftest import _TandemBolusEvent
+
+        # Calculate raw_seconds that will produce a timestamp 1 year in the future
+        far_future_local = datetime.now(timezone.utc) + timedelta(days=365)
+        far_future_seconds = int((far_future_local.replace(tzinfo=None) - _TANDEM_EPOCH).total_seconds())
+        event = _TandemBolusEvent(delivered_milliU=3500, correction_milliU=0, ts=far_future_seconds)
+        adapter = TandemAdapter(email="x@x.com", password="p", timezone="UTC")
+        rows = adapter._normalize_bolus([event])
+        assert rows == []
+
+    def test_tandem_ts_jerusalem_summer_converts_to_utc(self) -> None:
+        from src.services.adapters.tandem_adapter import TandemAdapter, _TANDEM_EPOCH
+
+        # 2020-07-01T08:00:00 local Jerusalem time (IDT = UTC+3)
+        # Expected UTC: 2020-07-01T05:00:00
+        local_dt = datetime(2020, 7, 1, 8, 0, 0)
+        raw = int((local_dt - _TANDEM_EPOCH).total_seconds())
+        result = TandemAdapter._tandem_ts(raw, "Asia/Jerusalem")
+        assert result == "2020-07-01T05:00:00"

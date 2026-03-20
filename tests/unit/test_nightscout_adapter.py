@@ -431,3 +431,57 @@ class TestNightscoutAdapterSiteChanges:
         with patch("httpx.AsyncClient", return_value=mock_client):
             result = await adapter.sync(db_path=db)
         assert result.site_changes_count == EXPECTED_NS_SITE_CHANGE_COUNT
+
+    def test_site_change_note_field_from_note_key(self, adapter, db) -> None:
+        treatments = [{"eventType": "Site Change", "created_at": "2020-01-01T07:00:00.000Z", "note": "reservoir swap"}]
+        adapter._store_site_changes(db, treatments)
+        with sqlite3.connect(db) as conn:
+            row = conn.execute("SELECT note FROM site_changes LIMIT 1").fetchone()
+        assert row[0] == "reservoir swap"
+
+    def test_reservoir_change_stored_as_site_change(self, adapter, db) -> None:
+        treatments = [{"eventType": "Reservoir Change", "created_at": "2020-01-01T07:00:00.000Z"}]
+        adapter._store_site_changes(db, treatments)
+        with sqlite3.connect(db) as conn:
+            count = conn.execute("SELECT COUNT(*) FROM site_changes").fetchone()[0]
+        assert count == 1
+
+
+class TestNightscoutAdapterValidation:
+    """Tests for timestamp validation and data quality guards."""
+
+    def test_validate_ts_raises_for_future_timestamp(self, adapter) -> None:
+        from datetime import datetime, timedelta, timezone
+        from src.services.adapters.nightscout_adapter import NightscoutAdapter
+
+        future = (datetime.now(timezone.utc) + timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M:%S")
+        with pytest.raises(ValueError):
+            NightscoutAdapter._validate_ts(future)
+
+    def test_validate_ts_passes_for_current_timestamp(self, adapter) -> None:
+        from datetime import datetime, timezone
+        from src.services.adapters.nightscout_adapter import NightscoutAdapter
+
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+        NightscoutAdapter._validate_ts(now)  # must not raise
+
+    def test_store_cgm_drops_future_dated_entry(self, adapter, db) -> None:
+        from datetime import datetime, timedelta, timezone
+
+        future_epoch_ms = int(
+            (datetime.now(timezone.utc) + timedelta(hours=5)).timestamp() * 1000
+        )
+        count = adapter._store_cgm(db, [{"sgv": 180, "date": future_epoch_ms}])
+        assert count == 0
+
+    def test_cgm_source_stored_as_nightscout(self, adapter, db) -> None:
+        count = adapter._store_cgm(db, [{"sgv": 142, "date": 1577865600000}])
+        assert count == 1
+        with sqlite3.connect(db) as conn:
+            source = conn.execute("SELECT source FROM cgm_readings LIMIT 1").fetchone()[0]
+        assert source == "nightscout"
+
+    def test_carb_only_with_missing_carbs_is_skipped(self, adapter, db) -> None:
+        treatments = [{"eventType": "Carbs Only", "created_at": "2020-01-01T15:00:00.000Z"}]
+        count = adapter._store_carb_only(db, treatments)
+        assert count == 0

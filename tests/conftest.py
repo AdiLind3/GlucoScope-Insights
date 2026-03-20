@@ -174,7 +174,7 @@ NS_PROFILE = {
 }
 
 EXPECTED_NS_CGM_COUNT = len(NS_SGV_ENTRIES)
-EXPECTED_NS_BOLUS_COUNT = 3  # Meal Bolus + Carb Correction + Carbs Only
+EXPECTED_NS_BOLUS_COUNT = 3  # Combo Bolus + Carb Correction + Carbs Only
 EXPECTED_NS_BASAL_COUNT = 1  # only "Temp Basal" maps to a basal event
 EXPECTED_NS_SITE_CHANGE_COUNT = 1  # only "Site Change" maps to a site_changes event
 

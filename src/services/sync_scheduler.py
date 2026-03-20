@@ -45,14 +45,20 @@ class SyncScheduler:
                 result.cgm_count,
             )
             if result.latest_reading_ts:
-                now = datetime.now(timezone.utc)
-                age = now - result.latest_reading_ts
-                if age.total_seconds() > self._stale_threshold_minutes * 60:
-                    logger.warning(
-                        "STALE DATA WARNING: Latest reading from %s is %.1f minutes old.",
+                ts = result.latest_reading_ts
+                if ts.tzinfo is None:
+                    logger.error(
+                        "Adapter '%s' returned naive latest_reading_ts — cannot compute data age",
                         result.source,
-                        age.total_seconds() / 60,
                     )
+                else:
+                    age = datetime.now(timezone.utc) - ts
+                    if age.total_seconds() > self._stale_threshold_minutes * 60:
+                        logger.warning(
+                            "STALE DATA WARNING: Latest reading from %s is %.1f minutes old.",
+                            result.source,
+                            age.total_seconds() / 60,
+                        )
         except Exception:
             logger.exception("Error during %s sync.", adapter.source_name)
 

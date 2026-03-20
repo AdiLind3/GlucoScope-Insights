@@ -123,7 +123,13 @@ def _add_column_if_missing(conn: sqlite3.Connection, table: str, column: str, co
     """Add a column to an existing table only if it is not already present."""
     existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
     if column not in existing:
-        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {col_def}")
+        try:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {col_def}")
+            logger.info("Migration: added column '%s' to table '%s'", column, table)
+        except sqlite3.OperationalError as exc:
+            raise RuntimeError(
+                f"Failed to add column '{column}' to table '{table}': {exc}"
+            ) from exc
 
 
 def init_db(db_path: Path = DEFAULT_DB_PATH) -> None:
@@ -136,14 +142,18 @@ def init_db(db_path: Path = DEFAULT_DB_PATH) -> None:
         _add_column_if_missing(conn, "bolus_events", "source", "TEXT NOT NULL DEFAULT 'unknown'")
         _add_column_if_missing(conn, "cgm_readings", "source", "TEXT")
         # Normalize legacy +00:00 timestamps written by old TandemAdapter
-        conn.execute(
+        result = conn.execute(
             "UPDATE cgm_readings SET timestamp = REPLACE(timestamp, '+00:00', '') "
             "WHERE timestamp LIKE '%+%'"
         )
-        conn.execute(
+        if result.rowcount:
+            logger.info("Normalised %d legacy +00:00 timestamps in cgm_readings", result.rowcount)
+        result = conn.execute(
             "UPDATE basal_events SET timestamp = REPLACE(timestamp, '+00:00', '') "
             "WHERE timestamp LIKE '%+00:00%'"
         )
+        if result.rowcount:
+            logger.info("Normalised %d legacy +00:00 timestamps in basal_events", result.rowcount)
         conn.commit()
     logger.info("Database ready.")
 
