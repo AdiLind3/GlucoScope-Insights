@@ -86,19 +86,12 @@ class SyncScheduler:
             logger.info("Nightscout adapter not configured, skipping job.")
 
         if self._tandem_adapter and self._tandem_adapter.is_configured():
-            logger.info(
-                "Tandem is configured. Scheduling sync every %d minutes.",
-                self.tandem_sync_interval,
+            logger.warning(
+                "Tandem adapter is configured but has been retired — "
+                "Nightscout is now the authoritative source for all CGM data. "
+                "Tandem bolus/basal sync is disabled. Remove TANDEM_EMAIL/TANDEM_PASSWORD "
+                "from .env to suppress this warning."
             )
-            self._scheduler.add_job(
-                self._run_tandem_sync,
-                "interval",
-                minutes=self.tandem_sync_interval,
-                id="tandem_sync",
-                name="Tandem Sync",
-            )
-            # Run once immediately on startup
-            await self._run_tandem_sync()
         else:
             logger.info("Tandem adapter not configured, skipping job.")
 
