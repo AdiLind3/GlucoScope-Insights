@@ -60,6 +60,7 @@ logs/
 
 # Claude Code
 .claude/.claude.db
+.superpowers/*
 
 # OS
 .DS_Store
