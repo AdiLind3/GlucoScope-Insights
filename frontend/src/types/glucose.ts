@@ -12,10 +12,10 @@ export interface CurrentGlucose {
 
 export interface DailyStats {
   date: string
-  mean: number
-  min: number
-  max: number
-  count: number
+  mean_glucose: number
+  min_glucose: number
+  max_glucose: number
+  reading_count: number
 }
 
 export interface BolusEvent {

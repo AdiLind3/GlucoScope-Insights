@@ -14,8 +14,9 @@ import type { AGPSlot } from '@/types/metrics'
 interface Point {
   minuteOfDay: number
   p10: number
-  innerBand: number
-  outerBandTop: number
+  lowerBand: number       // p10 to p25 — lighter outer lower band
+  innerBand: number       // p25 to p75 — darker inner band
+  outerBandTop: number    // p75 to p90 — lighter outer upper band
   median: number
 }
 
@@ -23,7 +24,8 @@ function buildPoints(slots: AGPSlot[]): Point[] {
   return slots.map((s) => ({
     minuteOfDay: s.time_of_day_min,
     p10: s.p10,
-    innerBand: Math.max(0, s.p75 - s.p10),
+    lowerBand: Math.max(0, s.p25 - s.p10),
+    innerBand: Math.max(0, s.p75 - s.p25),
     outerBandTop: Math.max(0, s.p90 - s.p75),
     median: s.median,
   }))
@@ -84,28 +86,14 @@ export default function AGPChart({ slots, height = 300 }: Props) {
             labelFormatter={(min: number) => fmtHour(min)}
             contentStyle={ttStyle}
           />
-          {/* Stack: p10 base (invisible) -> inner band -> outer band cap */}
-          <Area type="monotone" dataKey="p10" stroke="none" fill="none" stackId="agp" hide={true} />
-          <Area
-            type="monotone"
-            dataKey="innerBand"
-            stroke="none"
-            fill="#374151"
-            fillOpacity={0.6}
-            stackId="agp"
-            name="25-75th pct"
-            hide={true}
-          />
-          <Area
-            type="monotone"
-            dataKey="outerBandTop"
-            stroke="none"
-            fill="#374151"
-            fillOpacity={0.3}
-            stackId="agp"
-            name="10-90th pct"
-            hide={true}
-          />
+          {/* Stack: p10 base (invisible) -> lower outer band -> inner band -> upper outer cap */}
+          <Area type="monotone" dataKey="p10" stroke="none" fill="none" stackId="agp" legendType="none" />
+          <Area type="monotone" dataKey="lowerBand" stroke="none"
+            fill="#374151" fillOpacity={0.3} stackId="agp" legendType="none" name="10-25th pct" />
+          <Area type="monotone" dataKey="innerBand" stroke="none"
+            fill="#374151" fillOpacity={0.6} stackId="agp" legendType="none" name="25-75th pct" />
+          <Area type="monotone" dataKey="outerBandTop" stroke="none"
+            fill="#374151" fillOpacity={0.3} stackId="agp" legendType="none" name="75-90th pct" />
           {/* Median line on top (not stacked) */}
           <Line
             type="monotone"

@@ -76,6 +76,7 @@ export default function MetricsPage() {
           {TABS.map((tab) => (
             <button
               key={tab.id}
+              type="button"
               onClick={() => navigate(tab.path)}
               className={`relative px-3 py-2.5 text-xs font-semibold whitespace-nowrap transition-colors flex-shrink-0 ${
                 activeId === tab.id ? 'text-emerald-400' : 'text-gray-600 hover:text-gray-300'
