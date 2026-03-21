@@ -17,3 +17,27 @@ export interface DailyStats {
   max: number
   count: number
 }
+
+export interface BolusEvent {
+  timestamp: string
+  insulin_total: number | null
+  insulin_food: number | null
+  insulin_correction: number | null
+  carbs_g: number | null
+  bolus_type: string | null
+  delivery_method: string | null
+}
+
+export interface BasalEvent {
+  timestamp: string
+  basal_rate: number
+  duration_mins: number | null
+  basal_type: string
+}
+
+export interface DayDetail {
+  date: string
+  cgm_readings: GlucoseReading[]
+  bolus_events: BolusEvent[]
+  basal_events: BasalEvent[]
+}
