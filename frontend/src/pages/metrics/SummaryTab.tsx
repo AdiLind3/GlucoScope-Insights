@@ -1,5 +1,5 @@
 import MetricCard from '@/features/metrics/MetricCard'
-import TIRStackBar from '@/features/metrics/TIRStackBar'
+import TIRDonut from '@/features/metrics/TIRDonut'
 import SkeletonCard from '@/shared/SkeletonCard'
 import { useMetricsSummary } from '@/hooks/useMetricsSummary'
 import type { MetricStatus } from '@/features/metrics/MetricCard'
@@ -60,7 +60,7 @@ export default function SummaryTab() {
 
   return (
     <div className="p-4 space-y-4">
-      <TIRStackBar summary={summary} />
+      <TIRDonut summary={summary} />
 
       <div className="grid grid-cols-2 gap-3">
         <MetricCard
