@@ -1,88 +1,73 @@
-import { useAppStore } from '@/store'
+import { useState } from 'react'
+import { format } from 'date-fns'
+import { motion } from 'framer-motion'
+import { useDayDetail } from '@/hooks/useDayDetail'
+import { useDayIOB } from '@/hooks/useDayIOB'
 import { useGlucoseHistory } from '@/hooks/useGlucoseHistory'
+import { useAppStore } from '@/store'
+import DailyDetailChart from '@/features/history/DailyDetailChart'
+import DateNavigator from '@/features/history/DateNavigator'
 import HistoryChart from '@/features/history/HistoryChart'
 import TimeRangePicker from '@/shared/TimeRangePicker'
 import SkeletonCard from '@/shared/SkeletonCard'
 
-const DAYS_TO_HOURS: Record<number, number> = {
-  7:  168,
-  14: 336,
-  30: 720,
-  90: 2160,
-}
+const DAYS_TO_HOURS: Record<number, number> = { 7: 168, 14: 336, 30: 720, 90: 2160 }
+const TABS = ['Day View', 'Trends'] as const
+type Tab = typeof TABS[number]
 
 export default function HistoryPage() {
+  const [activeTab, setActiveTab] = useState<Tab>('Day View')
+  const [selectedDate, setSelectedDate] = useState<string>(() => format(new Date(), 'yyyy-MM-dd'))
+
   const selectedDays = useAppStore((s) => s.selectedDays)
   const hours = DAYS_TO_HOURS[selectedDays] ?? 336
-  const { data: history = [], isLoading } = useGlucoseHistory(hours)
 
-  const mean = history.length
-    ? Math.round(history.reduce((sum, r) => sum + r.glucose_mg_dl, 0) / history.length)
-    : null
-
-  const inRange = history.length
-    ? Math.round(
-        (history.filter((r) => r.glucose_mg_dl >= 70 && r.glucose_mg_dl <= 180).length /
-          history.length) *
-          100
-      )
-    : null
+  const { data: dayDetail, isLoading: dayLoading } = useDayDetail(selectedDate)
+  const { data: iobCurve = [] } = useDayIOB(selectedDate)
+  const { data: history = [], isLoading: trendLoading } = useGlucoseHistory(hours, {
+    enabled: activeTab === 'Trends',
+  })
 
   return (
     <div className="min-h-screen">
       <div className="px-5 pt-4 pb-3">
-        <h1 className="text-xs font-bold tracking-widest text-gray-500 uppercase mb-3">
-          History
-        </h1>
-        <TimeRangePicker />
-      </div>
-
-      <div className="mx-4 mb-4 bg-surface-card rounded-2xl border border-surface-border py-3">
-        {isLoading ? (
-          <SkeletonCard className="mx-3 h-48" />
-        ) : (
-          <HistoryChart data={history} height={240} />
-        )}
-      </div>
-
-      {!isLoading && history.length > 0 && (
-        <div className="mx-4 flex gap-3 mb-6">
-          <div className="flex-1 bg-surface-card rounded-2xl border border-surface-border p-3">
-            <div className="text-[10px] font-bold tracking-widest text-gray-500 uppercase mb-1">
-              Mean BG
-            </div>
-            <div className="font-display text-3xl text-emerald-400 leading-none">
-              {mean}
-              <span className="text-xs text-gray-500 font-sans ml-1">mg/dL</span>
-            </div>
-          </div>
-          <div className="flex-1 bg-surface-card rounded-2xl border border-surface-border p-3">
-            <div className="text-[10px] font-bold tracking-widest text-gray-500 uppercase mb-1">
-              TIR
-            </div>
-            <div
-              className="font-display text-3xl leading-none"
-              style={{
-                color:
-                  (inRange ?? 0) >= 70 ? '#10B981' :
-                  (inRange ?? 0) >= 50 ? '#F59E0B' :
-                  '#EF4444',
-              }}
-            >
-              {inRange}
-              <span className="text-xs text-gray-500 font-sans ml-1">%</span>
-            </div>
-          </div>
-          <div className="flex-1 bg-surface-card rounded-2xl border border-surface-border p-3">
-            <div className="text-[10px] font-bold tracking-widest text-gray-500 uppercase mb-1">
-              Readings
-            </div>
-            <div className="font-display text-3xl text-gray-300 leading-none">
-              {history.length.toLocaleString()}
-            </div>
-          </div>
+        <h1 className="text-xs font-bold tracking-widest text-gray-500 uppercase mb-3">History</h1>
+        <div className="flex gap-1 mb-3 p-1 bg-surface-card rounded-xl border border-surface-border">
+          {TABS.map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setActiveTab(tab)}
+              className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-all duration-200 ${
+                activeTab === tab ? 'bg-emerald-600/90 text-white' : 'text-gray-500 hover:text-gray-300'}`}>
+              {tab}
+            </button>
+          ))}
         </div>
-      )}
+        {activeTab === 'Trends' && <TimeRangePicker />}
+      </div>
+
+      <motion.div key={activeTab} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.18, ease: 'easeOut' }}>
+        {activeTab === 'Day View' ? (
+          <>
+            <DateNavigator date={selectedDate} onChange={setSelectedDate} />
+            {dayLoading ? (
+              <SkeletonCard className="mx-4 h-64" />
+            ) : dayDetail ? (
+              <DailyDetailChart data={dayDetail} iobCurve={iobCurve} />
+            ) : (
+              <div className="mx-4 py-16 text-center text-sm text-gray-600">No data for this date</div>
+            )}
+          </>
+        ) : (
+          <div className="mx-4 mb-4 bg-surface-card rounded-2xl border border-surface-border py-3">
+            {trendLoading
+              ? <SkeletonCard className="mx-3 h-48" />
+              : <HistoryChart data={history} height={240} />}
+          </div>
+        )}
+      </motion.div>
     </div>
   )
 }

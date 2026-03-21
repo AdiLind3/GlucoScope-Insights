@@ -41,3 +41,8 @@ export interface DayDetail {
   bolus_events: BolusEvent[]
   basal_events: BasalEvent[]
 }
+
+export interface IOBPoint {
+  timestamp: string
+  iob_units: number
+}

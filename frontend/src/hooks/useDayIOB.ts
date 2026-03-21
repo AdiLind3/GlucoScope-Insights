@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import client from '@/api/client'
+import type { IOBPoint } from '@/types/glucose'
 
-export interface IOBPoint { timestamp: string; iob_units: number }
+export type { IOBPoint }
 
 export function useDayIOB(date: string) {
   return useQuery<IOBPoint[]>({
