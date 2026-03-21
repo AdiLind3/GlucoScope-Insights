@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/glucose", tags=["glucose"])
 limiter = Limiter(key_func=get_remote_address)
 
-_VALID_HISTORY_HOURS = range(1, 25)  # 1-24
+_MAX_HISTORY_HOURS = 2160  # 90 days
 
 
 # ---------------------------------------------------------------------------
@@ -85,8 +85,8 @@ async def get_current_glucose(request: Request) -> dict:
 @router.get("/history")
 @limiter.limit("60/minute")
 async def get_glucose_history(request: Request, hours: int = 3) -> list:
-    if hours not in _VALID_HISTORY_HOURS:
-        raise HTTPException(status_code=422, detail="hours must be between 1 and 24")
+    if not (1 <= hours <= _MAX_HISTORY_HOURS):
+        raise HTTPException(status_code=422, detail=f"hours must be between 1 and {_MAX_HISTORY_HOURS}")
 
     redis = request.app.state.redis
     cache_key = f"metrics:{hours}h:history"
