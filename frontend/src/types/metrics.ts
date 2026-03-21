@@ -18,12 +18,13 @@ export interface MetricsSummary {
 }
 
 export interface AGPSlot {
-  time_slot: string
+  time_of_day_min: number
   p10: number
   p25: number
-  p50: number
+  median: number
   p75: number
   p90: number
+  reading_count: number
 }
 
 export interface Pattern {

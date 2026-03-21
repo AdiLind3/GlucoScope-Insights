@@ -5,6 +5,7 @@ import TimeRangePicker from '@/shared/TimeRangePicker'
 import SkeletonCard from '@/shared/SkeletonCard'
 
 const SummaryTab = lazy(() => import('@/pages/metrics/SummaryTab'))
+const AGPTab = lazy(() => import('@/pages/metrics/AGPTab'))
 
 const TABS = [
   { id: 'summary',     label: 'Summary',     path: '/metrics/summary'     },
@@ -30,6 +31,13 @@ function TabContent({ id, label }: { id: string; label: string }) {
     return (
       <Suspense fallback={<div className="p-4"><SkeletonCard /><SkeletonCard className="mt-3" /></div>}>
         <SummaryTab />
+      </Suspense>
+    )
+  }
+  if (id === 'agp' || id === 'trends') {
+    return (
+      <Suspense fallback={<div className="p-4"><SkeletonCard className="h-72" /></div>}>
+        <AGPTab />
       </Suspense>
     )
   }
