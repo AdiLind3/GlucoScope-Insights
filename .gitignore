@@ -5,6 +5,7 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+azure-sync/.venv/
 *.egg-info/
 dist/
 build/
@@ -28,7 +29,7 @@ dmypy.json
 .env.*.local
 
 # IDE
-.vscode/
+
 .idea/
 *.swp
 *.swo
@@ -77,6 +78,9 @@ frontend/node_modules/
 # Azure
 *.publishsettings
 .azure/
+# Azure Functions local secrets (never commit)
+azure-sync/local.settings.json
+local.settings.json
 
 # Jupyter
 .ipynb_checkpoints/
@@ -84,3 +88,5 @@ frontend/node_modules/
 
 # Coverage reports
 coverage.xml
+
+.python_packages
