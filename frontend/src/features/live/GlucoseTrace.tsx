@@ -107,7 +107,7 @@ function CustomTooltip({ active, payload, label }: any) {
       </div>
 
       <div className="text-gray-500 font-medium mb-1.5">
-        {format(parseISO(label), 'HH:mm')}
+        {label ? format(parseISO(label), 'HH:mm') : ''}
       </div>
 
       {/* IOB/COB — shown for prediction points; extendable to historical reconstruction */}
