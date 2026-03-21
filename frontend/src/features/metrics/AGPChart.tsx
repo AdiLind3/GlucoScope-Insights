@@ -47,7 +47,11 @@ interface Props {
 }
 
 export default function AGPChart({ slots, height = 300 }: Props) {
-  if (!slots.length) return null
+  if (!slots.length) return (
+    <div className="flex items-center justify-center text-xs text-gray-600" style={{ height }}>
+      No AGP data available
+    </div>
+  )
   const points = buildPoints(slots)
   const xTicks = [0, 180, 360, 540, 720, 900, 1080, 1260, 1435]
 
@@ -81,7 +85,7 @@ export default function AGPChart({ slots, height = 300 }: Props) {
             contentStyle={ttStyle}
           />
           {/* Stack: p10 base (invisible) -> inner band -> outer band cap */}
-          <Area type="monotone" dataKey="p10" stroke="none" fill="none" stackId="agp" />
+          <Area type="monotone" dataKey="p10" stroke="none" fill="none" stackId="agp" hide={true} />
           <Area
             type="monotone"
             dataKey="innerBand"
@@ -90,6 +94,7 @@ export default function AGPChart({ slots, height = 300 }: Props) {
             fillOpacity={0.6}
             stackId="agp"
             name="25-75th pct"
+            hide={true}
           />
           <Area
             type="monotone"
@@ -99,6 +104,7 @@ export default function AGPChart({ slots, height = 300 }: Props) {
             fillOpacity={0.3}
             stackId="agp"
             name="10-90th pct"
+            hide={true}
           />
           {/* Median line on top (not stacked) */}
           <Line
