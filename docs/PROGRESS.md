@@ -13,6 +13,61 @@ Update this file at the end of every session. One entry per session.
 
 ---
 
+## Session 9 - 2026-03-21
+
+**Phase**: Phase 4 — Frontend Live Dashboard (React PWA)
+**Branch**: `feature/frontend-live-dashboard`
+**Plan**: `docs/superpowers/plans/2026-03-21-frontend-live-dashboard.md`
+
+**What was done:**
+
+- Completed Tasks 1-12 of the frontend implementation plan (Task 13 commit pending)
+- Task 1 (scaffold): Vite + React TS, all deps installed, vite/vitest/tailwind configs, dark base CSS
+- Task 2 (types): `live.ts`, `glucose.ts`, `metrics.ts`, `sync.ts` — all 4 type files
+- Task 3 (data layer): Axios client (`/api/v1` base), Zustand store (`glowZone`, `selectedDays`, `isOffline`)
+- Task 5 (app shell): `router.tsx` (lazy routes), `main.tsx` (QueryClient + providers), 6 placeholder pages
+- Task 6+7 (layout): `SkeletonCard`, `Toast`, `BottomSheet`, `Sidebar`, `BottomNav`, full responsive `Layout`
+  - Also created `useLayout` hook (768px breakpoint via MediaQueryList)
+  - Fixed `tsconfig.app.json` to include `paths: { "@/*": ["src/*"] }` so IDE resolves `@` alias
+- Task 4 (hooks): `useLiveStatus` (writes `glowZone` to Zustand on every poll), `useIOBCurve`,
+  `useCurrentGlucose`, `useSyncStatus`, `useSyncNightscout`, `useGlucoseHistory`; MSW handlers
+- Task 8 (AmbientGlow + GlucoseHero): dual-layer breathing glow (wide wash + tighter hero bloom);
+  GlucoseHero uses Bebas Neue font, zone-colored text-shadow glow, animated trend arrow
+  (pulses up/down/steady), live/stale dot indicator; Manrope body font added
+- Task 9 (GlucoseTrace): zone-banded chart, custom live pulsing dot on last reading; **prediction-ready**:
+  unified `ChartPoint` model (`actual | null`, `predicted | null`, `iob | null`, `cob | null`);
+  dashed violet prediction line appears automatically when `predictionData` prop is populated
+- Task 10 (IBCChart): colored-border stat chips with zone-matched inner glow
+- Task 11 (SyncButton): spin on pending, toast on success/error
+- Task 12 (LivePage): full assembly with backdrop-blur trace card, live dot in header
+- Post-plan improvements: IOB/COB visible in hover tooltip for prediction timestamps;
+  basal value capped at 2 decimal places (`+n.toFixed(2)`); ResizeObserver polyfill in test setup;
+  fixed RTL v16 `waitFor` pattern (use `expect()` inside, not bare return)
+- Final state: 14 Vitest tests pass (7 files), `tsc --noEmit` clean
+
+**Files created (frontend/):**
+- `src/types/` — live.ts, glucose.ts, metrics.ts, sync.ts
+- `src/api/client.ts`, `src/store.ts`
+- `src/hooks/` — useLayout, useLiveStatus, useIOBCurve, useCurrentGlucose, useSyncStatus, useSyncNightscout, useGlucoseHistory
+- `src/shared/` — Layout, Sidebar, BottomNav, SkeletonCard, Toast, BottomSheet
+- `src/features/live/` — AmbientGlow, GlucoseHero, GlucoseTrace, IBCChart, SyncButton
+- `src/pages/` — LivePage (full), + 5 placeholder pages
+- `src/router.tsx`, `src/main.tsx` (updated)
+- `tests/setup.ts` (updated), `tests/mocks/handlers.ts`
+- `tests/hooks/` — useLiveStatus, useSyncNightscout, useGlucoseHistory
+- `tests/components/` — AmbientGlow, GlucoseHero, IBCChart, SyncButton
+
+**Files modified:**
+- `frontend/tsconfig.app.json` — added `baseUrl` + `paths` for `@` alias
+- `frontend/src/index.css` — Bebas Neue + Manrope fonts, custom keyframes
+
+**What to do next session:**
+- Task 13: run `npx vitest run` + `npx tsc --noEmit`, then commit all frontend work
+- End-to-end verify: start backend (`uvicorn`) + frontend (`npm run dev`), check live page
+- Begin Plan 2: History page (D3 time-travel scrubber), Metrics sub-tabs, Insights feed, PWA
+
+---
+
 ## Session 8 - 2026-03-21
 
 **Phase**: Post-fix verification — NS migration data integrity
