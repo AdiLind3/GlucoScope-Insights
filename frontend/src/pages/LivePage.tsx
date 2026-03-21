@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useGlucoseHistory } from '@/hooks/useGlucoseHistory'
 import { useLiveStatus } from '@/hooks/useLiveStatus'
 import { useIOBCurve } from '@/hooks/useIOBCurve'
@@ -8,14 +9,16 @@ import GlucoseHero from '@/features/live/GlucoseHero'
 import GlucoseTrace from '@/features/live/GlucoseTrace'
 import IBCChart from '@/features/live/IBCChart'
 import SyncButton from '@/features/live/SyncButton'
+import TracePicker from '@/features/live/TracePicker'
 import SkeletonCard from '@/shared/SkeletonCard'
 
 export default function LivePage() {
+  const [traceHours, setTraceHours] = useState<3 | 6 | 12 | 24>(3)
   const { data: live, isLoading: liveLoading } = useLiveStatus()
   const { data: current } = useCurrentGlucose()
   const { data: iobCurve = [] } = useIOBCurve()
   const { data: syncStatus } = useSyncStatus()
-  const { data: history = [] } = useGlucoseHistory(3)
+  const { data: history = [] } = useGlucoseHistory(traceHours, { staleTime: 5_000, refetchInterval: 30_000 })
 
   return (
     <div className="relative min-h-screen">
@@ -46,6 +49,7 @@ export default function LivePage() {
 
       {/* Glucose trace */}
       <div className="relative z-10 mx-4 mb-4 bg-surface-card/70 backdrop-blur-sm rounded-2xl border border-surface-border py-3">
+        <TracePicker value={traceHours} onChange={setTraceHours} />
         <GlucoseTrace
           data={history}
           iobCurve={iobCurve}
