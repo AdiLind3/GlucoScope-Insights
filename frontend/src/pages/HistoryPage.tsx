@@ -6,6 +6,7 @@ import { useDayIOB } from '@/hooks/useDayIOB'
 import { useGlucoseHistory } from '@/hooks/useGlucoseHistory'
 import { useAppStore } from '@/store'
 import DailyDetailChart from '@/features/history/DailyDetailChart'
+import ScrubberOverlay from '@/features/history/ScrubberOverlay'
 import DateNavigator from '@/features/history/DateNavigator'
 import HistoryChart from '@/features/history/HistoryChart'
 import TimeRangePicker from '@/shared/TimeRangePicker'
@@ -18,6 +19,7 @@ type Tab = typeof TABS[number]
 export default function HistoryPage() {
   const [activeTab, setActiveTab] = useState<Tab>('Day View')
   const [selectedDate, setSelectedDate] = useState<string>(() => format(new Date(), 'yyyy-MM-dd'))
+  const [scrubTimestamp, setScrubTimestamp] = useState('')
 
   const selectedDays = useAppStore((s) => s.selectedDays)
   const hours = DAYS_TO_HOURS[selectedDays] ?? 336
@@ -55,7 +57,15 @@ export default function HistoryPage() {
             {dayLoading ? (
               <SkeletonCard className="mx-4 h-64" />
             ) : dayDetail ? (
-              <DailyDetailChart data={dayDetail} iobCurve={iobCurve} />
+              <>
+                <DailyDetailChart
+                  data={dayDetail}
+                  iobCurve={iobCurve}
+                  onScrub={setScrubTimestamp}
+                  scrubTimestamp={scrubTimestamp}
+                />
+                {scrubTimestamp && <ScrubberOverlay timestamp={scrubTimestamp} data={dayDetail} />}
+              </>
             ) : (
               <div className="mx-4 py-16 text-center text-sm text-gray-600">No data for this date</div>
             )}

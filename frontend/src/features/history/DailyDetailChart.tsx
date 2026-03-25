@@ -33,7 +33,11 @@ function ColoredDot({ cx, cy, payload }: DotProps) {
   return <circle cx={cx} cy={cy} r={2.5} fill={zoneColor(payload.glucose_mg_dl)} stroke="none" />
 }
 
-function GlucosePanel({ data }: { data: DayDetail }) {
+function GlucosePanel({ data, onScrub, scrubTimestamp }: {
+  data: DayDetail
+  onScrub?: (ts: string) => void
+  scrubTimestamp?: string
+}) {
   const dayDate = parseISO(data.date)
   const ticks = eachHourOfInterval({ start: startOfDay(dayDate), end: endOfDay(dayDate) })
     .filter((_, i) => i % 2 === 0)
@@ -42,7 +46,12 @@ function GlucosePanel({ data }: { data: DayDetail }) {
     <div style={{ height: 170 }}>
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={data.cgm_readings} syncId={SYNC}
-          margin={{ top: 6, right: 8, left: -22, bottom: 0 }}>
+          margin={{ top: 6, right: 8, left: -22, bottom: 0 }}
+          onMouseMove={(chartData) => {
+            if (chartData.activeLabel) onScrub?.(chartData.activeLabel as string)
+          }}
+          onMouseLeave={() => onScrub?.('')}
+        >
           <ReferenceArea y1={0}   y2={54}  fill="#991B1B" fillOpacity={0.12} />
           <ReferenceArea y1={54}  y2={70}  fill="#EF4444" fillOpacity={0.08} />
           <ReferenceArea y1={70}  y2={180} fill="#16A34A" fillOpacity={0.05} />
@@ -50,6 +59,9 @@ function GlucosePanel({ data }: { data: DayDetail }) {
           <ReferenceArea y1={250} y2={400} fill="#C2410C" fillOpacity={0.10} />
           <ReferenceLine y={70}  stroke="#EF4444" strokeDasharray="3 3" strokeOpacity={0.3} />
           <ReferenceLine y={180} stroke="#F97316" strokeDasharray="3 3" strokeOpacity={0.3} />
+          {scrubTimestamp && (
+            <ReferenceLine x={scrubTimestamp} stroke="#6EE7B7" strokeWidth={1.5} strokeOpacity={0.8} />
+          )}
           {data.bolus_events.map((b) => (
             <ReferenceLine key={`${b.timestamp}-${b.bolus_type ?? 'bolus'}`} x={b.timestamp} stroke="#60A5FA"
               strokeOpacity={0.5} strokeWidth={1.5} strokeDasharray="2 3"
@@ -138,12 +150,12 @@ function IOBPanel({ iobCurve }: { iobCurve: IOBPoint[] }) {
   )
 }
 
-interface Props { data: DayDetail; iobCurve: IOBPoint[] }
+interface Props { data: DayDetail; iobCurve: IOBPoint[]; onScrub?: (ts: string) => void; scrubTimestamp?: string }
 
-export default function DailyDetailChart({ data, iobCurve }: Props) {
+export default function DailyDetailChart({ data, iobCurve, onScrub, scrubTimestamp }: Props) {
   return (
     <div className="bg-surface-card rounded-2xl border border-surface-border py-3 mx-4">
-      <GlucosePanel data={data} />
+      <GlucosePanel data={data} onScrub={onScrub} scrubTimestamp={scrubTimestamp} />
       <CarbsPanel data={data} />
       <BasalPanel data={data} />
       <IOBPanel iobCurve={iobCurve} />
