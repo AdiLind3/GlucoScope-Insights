@@ -41,7 +41,7 @@ function meanStatus(mean: number): MetricStatus {
 }
 
 export default function SummaryTab() {
-  const { data: summary, isLoading } = useMetricsSummary()
+  const { data: summary, isLoading, isError } = useMetricsSummary()
 
   if (isLoading) {
     return (
@@ -55,6 +55,10 @@ export default function SummaryTab() {
       </div>
     )
   }
+
+  if (isError) return (
+    <div className="p-4 text-sm text-red-400 text-center">Could not load metrics — check connection</div>
+  )
 
   if (!summary) return null
 
