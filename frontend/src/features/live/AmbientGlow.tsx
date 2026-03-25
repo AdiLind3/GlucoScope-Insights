@@ -1,7 +1,8 @@
 import { motion, AnimatePresence } from 'framer-motion'
 import { useAppStore } from '@/store'
+import type { GlowZone } from '@/types/live'
 
-const zoneStyles: Record<string, { color: string; rgb: string; opacity: number; duration: number }> = {
+const zoneStyles: Record<GlowZone, { color: string; rgb: string; opacity: number; duration: number }> = {
   'in-range':  { color: '#059669', rgb: '5,150,105',   opacity: 0.18, duration: 4   },
   'high':      { color: '#F59E0B', rgb: '245,158,11',  opacity: 0.22, duration: 2.5 },
   'very-high': { color: '#EA580C', rgb: '234,88,12',   opacity: 0.24, duration: 2   },
@@ -11,7 +12,7 @@ const zoneStyles: Record<string, { color: string; rgb: string; opacity: number; 
 
 export default function AmbientGlow() {
   const glowZone = useAppStore((s) => s.glowZone)
-  const { rgb, opacity, duration } = zoneStyles[glowZone]
+  const { rgb, opacity, duration } = zoneStyles[glowZone] ?? zoneStyles['in-range']
 
   return (
     <AnimatePresence mode="wait">

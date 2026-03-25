@@ -54,7 +54,7 @@ function SyncRow({
 
 export default function SettingsPage() {
   const { data: syncStatus } = useSyncStatus()
-  const { mutate: syncNow, isPending } = useSyncNightscout()
+  const { mutate: syncNow, isPending, isError: syncFailed } = useSyncNightscout()
   const isOffline = useAppStore((s) => s.isOffline)
 
   return (
@@ -70,6 +70,12 @@ export default function SettingsPage() {
         </div>
       )}
 
+      {syncFailed && (
+        <div className="mx-4 mt-3 flex items-center gap-2 bg-red-950/40 border border-red-900/40 rounded-2xl px-4 py-3">
+          <span className="text-xs text-red-300">Sync failed — check connection and try again</span>
+        </div>
+      )}
+
       {/* Data Sync card */}
       <div className="mx-4 mt-4 bg-surface-card rounded-2xl border border-surface-border overflow-hidden">
         <div className="flex items-center justify-between px-4 pt-4 pb-2">
@@ -77,7 +83,7 @@ export default function SettingsPage() {
             Data Sync
           </div>
           <button
-            onClick={() => syncNow()}
+            onClick={() => syncNow(undefined, { onError: () => {} })}
             disabled={isPending || isOffline}
             className="flex items-center gap-1.5 text-xs font-semibold text-emerald-400 hover:text-emerald-300 disabled:text-gray-600 disabled:cursor-not-allowed transition-colors"
           >
