@@ -24,7 +24,7 @@ export default function HistoryPage() {
   const selectedDays = useAppStore((s) => s.selectedDays)
   const hours = DAYS_TO_HOURS[selectedDays] ?? 336
 
-  const { data: dayDetail, isLoading: dayLoading } = useDayDetail(selectedDate)
+  const { data: dayDetail, isLoading: dayLoading, isError: dayError } = useDayDetail(selectedDate)
   const { data: iobCurve = [] } = useDayIOB(selectedDate)
   const { data: history = [], isLoading: trendLoading } = useGlucoseHistory(hours, {
     enabled: activeTab === 'Trends',
@@ -56,6 +56,8 @@ export default function HistoryPage() {
             <DateNavigator date={selectedDate} onChange={setSelectedDate} />
             {dayLoading ? (
               <SkeletonCard className="mx-4 h-64" />
+            ) : dayError ? (
+              <div className="mx-4 py-16 text-center text-sm text-red-400">Failed to load data — try again</div>
             ) : dayDetail ? (
               <>
                 <DailyDetailChart

@@ -21,8 +21,11 @@ function LegendItem({ color, opacity, label, line = false }: LegendItemProps) {
 }
 
 export default function AGPTab() {
-  const { data: slots = [], isLoading } = useAGP()
+  const { data: slots = [], isLoading, isError } = useAGP()
   if (isLoading) return <div className="p-4"><SkeletonCard className="h-72" /></div>
+  if (isError) return (
+    <div className="p-4 text-sm text-red-400 text-center">Could not load AGP — check connection</div>
+  )
   return (
     <div className="p-4">
       <div className="text-[10px] font-bold tracking-widest text-gray-500 uppercase mb-3">

@@ -18,8 +18,10 @@ export function useLiveStatus() {
   useEffect(() => {
     if (query.data) {
       setGlowZone(glucoseToGlowZone(query.data.glucose_mg_dl))
+    } else if (query.isError) {
+      setGlowZone('in-range')
     }
-  }, [query.data, setGlowZone])
+  }, [query.data, query.isError, setGlowZone])
 
   return query
 }

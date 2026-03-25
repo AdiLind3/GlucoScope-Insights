@@ -14,8 +14,8 @@ import SkeletonCard from '@/shared/SkeletonCard'
 
 export default function LivePage() {
   const [traceHours, setTraceHours] = useState<3 | 6 | 12 | 24>(3)
-  const { data: live, isLoading: liveLoading } = useLiveStatus()
-  const { data: current } = useCurrentGlucose()
+  const { data: live, isLoading: liveLoading, isError: liveError } = useLiveStatus()
+  const { data: current, isError: currentError } = useCurrentGlucose()
   const { data: iobCurve = [] } = useIOBCurve()
   const { data: syncStatus } = useSyncStatus()
   const { data: history = [] } = useGlucoseHistory(traceHours, { staleTime: 5_000, refetchInterval: 30_000 })
@@ -37,6 +37,10 @@ export default function LivePage() {
       <div className="relative z-10">
         {liveLoading ? (
           <SkeletonCard className="mx-4 mt-3" />
+        ) : liveError || currentError ? (
+          <div className="mx-4 mt-3 bg-red-950/40 border border-red-900/40 rounded-2xl px-4 py-4 text-sm text-red-300">
+            Glucose data unavailable — check connection
+          </div>
         ) : live ? (
           <GlucoseHero
             glucose={live.glucose_mg_dl}

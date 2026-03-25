@@ -4,7 +4,7 @@ import TimeRangePicker from '@/shared/TimeRangePicker'
 import { usePatterns } from '@/hooks/usePatterns'
 
 export default function InsightsPage() {
-  const { data: patterns = [], isLoading } = usePatterns()
+  const { data: patterns = [], isLoading, isError } = usePatterns()
 
   return (
     <div className="min-h-screen">
@@ -19,6 +19,10 @@ export default function InsightsPage() {
         <div className="p-4 space-y-3">
           <SkeletonCard className="h-40" />
           <SkeletonCard className="h-40" />
+        </div>
+      ) : isError ? (
+        <div className="mx-4 py-16 text-center text-sm text-red-400">
+          Could not load insights — check connection
         </div>
       ) : (
         <InsightsFeed patterns={patterns} />
