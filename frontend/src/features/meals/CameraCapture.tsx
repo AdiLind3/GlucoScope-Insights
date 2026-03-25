@@ -1,4 +1,4 @@
-import { useRef, useState, useCallback } from 'react'
+import { useRef, useState, useCallback, useEffect } from 'react'
 import { Camera } from 'lucide-react'
 
 interface Props {
@@ -8,33 +8,54 @@ interface Props {
 export default function CameraCapture({ onCapture }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const streamRef = useRef<MediaStream | null>(null)
   const [streaming, setStreaming] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    return () => {
+      streamRef.current?.getTracks().forEach((t) => t.stop())
+    }
+  }, [])
 
   const startCamera = useCallback(async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'environment' },
       })
+      streamRef.current = stream
       if (videoRef.current) {
         videoRef.current.srcObject = stream
         await videoRef.current.play()
         setStreaming(true)
       }
-    } catch {
-      setError('Camera access denied or unavailable.')
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'NotAllowedError') {
+        setError('Camera access denied. Please allow camera permission and try again.')
+      } else {
+        setError('Camera unavailable on this device.')
+      }
     }
   }, [])
 
   function capture() {
     const video = videoRef.current
     const canvas = canvasRef.current
-    if (!video || !canvas) return
+    if (!video || !canvas) {
+      setError('Capture failed — canvas not ready.')
+      return
+    }
     canvas.width = video.videoWidth
     canvas.height = video.videoHeight
-    canvas.getContext('2d')?.drawImage(video, 0, 0)
+    const ctx = canvas.getContext('2d')
+    if (!ctx) {
+      setError('Capture failed — canvas context unavailable.')
+      return
+    }
+    ctx.drawImage(video, 0, 0)
     onCapture(canvas.toDataURL('image/jpeg', 0.85))
-    ;(video.srcObject as MediaStream)?.getTracks().forEach((t) => t.stop())
+    streamRef.current?.getTracks().forEach((t) => t.stop())
+    streamRef.current = null
     setStreaming(false)
   }
 

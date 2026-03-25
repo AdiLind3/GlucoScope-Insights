@@ -11,6 +11,7 @@ export default function ScrubberOverlay({ timestamp, data }: Props) {
   if (!timestamp) return null
 
   const atTime = parseISO(timestamp)
+  if (isNaN(atTime.getTime())) return null
   const glucose = data.cgm_readings.find(
     (r) => Math.abs(parseISO(r.timestamp).getTime() - atTime.getTime()) < 5 * 60 * 1000
   )

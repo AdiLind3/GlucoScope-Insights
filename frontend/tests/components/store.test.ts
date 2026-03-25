@@ -1,12 +1,20 @@
 import { useAppStore } from '@/store'
 import { act } from '@testing-library/react'
 
-it('initialises scrubberPosition as null', () => {
-  expect(useAppStore.getState().scrubberPosition).toBeNull()
+it('initialises selectedDays as 14', () => {
+  expect(useAppStore.getState().selectedDays).toBe(14)
 })
 
-it('setScrubberPosition updates the value', () => {
-  const d = new Date('2026-03-01T10:00:00')
-  act(() => useAppStore.getState().setScrubberPosition(d))
-  expect(useAppStore.getState().scrubberPosition).toEqual(d)
+it('setSelectedDays updates the value', () => {
+  act(() => useAppStore.getState().setSelectedDays(30))
+  expect(useAppStore.getState().selectedDays).toBe(30)
+})
+
+it('initialises isOffline as false', () => {
+  expect(useAppStore.getState().isOffline).toBe(false)
+})
+
+it('setIsOffline updates the value', () => {
+  act(() => useAppStore.getState().setIsOffline(true))
+  expect(useAppStore.getState().isOffline).toBe(true)
 })

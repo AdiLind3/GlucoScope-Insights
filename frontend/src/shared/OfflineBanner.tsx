@@ -6,6 +6,7 @@ export default function OfflineBanner() {
   const { isOffline, setIsOffline } = useAppStore()
 
   useEffect(() => {
+    setIsOffline(!navigator.onLine)
     const handleOnline = () => setIsOffline(false)
     const handleOffline = () => setIsOffline(true)
     window.addEventListener('online', handleOnline)

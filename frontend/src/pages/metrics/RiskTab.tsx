@@ -4,9 +4,12 @@ import SkeletonCard from '@/shared/SkeletonCard'
 import { useMetricsSummary } from '@/hooks/useMetricsSummary'
 
 export default function RiskTab() {
-  const { data: s, isLoading } = useMetricsSummary()
+  const { data: s, isLoading, isError } = useMetricsSummary()
 
   if (isLoading) return <div className="p-4"><SkeletonCard className="h-40" /></div>
+  if (isError) return (
+    <div className="p-4 text-center text-sm text-red-400 py-16">Failed to load risk metrics.</div>
+  )
   if (!s) return null
 
   return (
