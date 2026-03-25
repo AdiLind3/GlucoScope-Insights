@@ -4,7 +4,7 @@ import logging
 from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
@@ -66,9 +66,9 @@ async def get_sync_status(request: Request) -> dict:
             }
             for row in rows
         }
-    except Exception as exc:
+    except Exception:
         logger.exception("Failed to read sync_metadata")
-        return {"error": str(exc)}
+        raise HTTPException(status_code=500, detail="Failed to read sync status")
 
 
 @router.get("/coverage")
@@ -97,9 +97,9 @@ async def get_data_coverage(request: Request, scan_days: int = 90) -> dict:
                     gap_days = round((now - latest).total_seconds() / 86400, 1)
                 coverage[key] = {"latest_at": latest_str, "gap_days": gap_days, "total_rows": count}
             gaps = _find_daily_gaps(conn, scan_days)
-    except Exception as exc:
+    except Exception:
         logger.exception("Failed to query data coverage")
-        return {"error": str(exc)}
+        raise HTTPException(status_code=500, detail="Failed to read data coverage")
 
     earliest_gap = gaps[0]["date"] if gaps else None
     backfill_days = (date.today() - date.fromisoformat(earliest_gap)).days + 1 if earliest_gap else 0
@@ -160,25 +160,30 @@ async def get_audit(request: Request, days: int = 30) -> dict:
     return {"days": days, "total_rows": len(rows), "problem_count": problem_count, "audit": rows}
 
 
-async def _retry_problem_days(request: Request, problem_days: list[dict]) -> list[str]:
-    """Trigger sync for each problem day and mark the retry. Returns retried dates."""
+async def _retry_problem_days(request: Request, problem_days: list[dict]) -> tuple[list[str], int]:
+    """Trigger sync for each problem day and mark the retry. Returns (retried dates, failed count)."""
     db_path = request.app.state.db_path
     tandem = getattr(request.app.state, "tandem_adapter", None)
     ns = getattr(request.app.state, "nightscout_adapter", None)
     retried: list[str] = []
+    failed = 0
 
     for item in problem_days:
         target_date = item["date"]
         since = datetime.fromisoformat(target_date).replace(tzinfo=timezone.utc)
         mark_retry_attempted(db_path, target_date)
-        if tandem:
-            await tandem.sync(db_path=db_path, since=since)
-        if ns:
-            await ns.sync(db_path=db_path, since=since)
-        retried.append(target_date)
-        logger.info("Retry sync triggered for %s", target_date)
+        try:
+            if tandem:
+                await tandem.sync(db_path=db_path, since=since)
+            if ns:
+                await ns.sync(db_path=db_path, since=since)
+            retried.append(target_date)
+            logger.info("Retry sync triggered for %s", target_date)
+        except Exception:
+            logger.exception("Retry sync failed for %s", target_date)
+            failed += 1
 
-    return retried
+    return retried, failed
 
 
 @router.post("/audit/refresh")
@@ -190,18 +195,24 @@ async def trigger_audit_refresh(request: Request, days: int = 30) -> dict:
 
     problem_dates = refresh_audit_table(db_path, scan_days=days)
     problem_days = get_problem_dates(db_path)
-    retried = await _retry_problem_days(request, problem_days)
+    retried, retry_failures = await _retry_problem_days(request, problem_days)
 
     if retried:
         refresh_audit_table(db_path, scan_days=days)
         await _invalidate_cache(request)
 
-    logger.info("Audit refresh done — problems: %d, retried: %d", len(problem_dates), len(retried))
+    logger.info(
+        "Audit refresh done — problems: %d, retried: %d, failed: %d",
+        len(problem_dates),
+        len(retried),
+        retry_failures,
+    )
     return {
         "status": "ok",
         "scan_days": days,
         "problem_dates": problem_dates,
         "retried_dates": retried,
+        "retry_failures": retry_failures,
     }
 
 

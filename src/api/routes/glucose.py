@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Glucose data endpoints — current reading, history, and daily stats."""
+import asyncio
 import json
 import logging
 from datetime import datetime, timedelta, timezone
@@ -30,18 +31,26 @@ _MAX_HISTORY_HOURS = 2160  # 90 days
 async def get_current_glucose(request: Request) -> dict:
     redis = request.app.state.redis
     cache_key = "live:current_bg"
-    cached = await redis.get(cache_key)
-    if cached:
-        return json.loads(cached)
+    try:
+        cached = await redis.get(cache_key)
+        if cached:
+            return json.loads(cached)
+    except Exception:
+        logger.warning("Cache read failed for %s", cache_key)
+        cached = None
 
     db_path = request.app.state.db_path
-    async with get_async_connection(db_path) as conn:
-        rows = await conn.execute(
-            "SELECT timestamp, glucose_mg_dl FROM cgm_readings "
-            "WHERE glucose_mg_dl BETWEEN 20 AND 600 "
-            "ORDER BY timestamp DESC LIMIT 2"
-        )
-        rows = await rows.fetchall()
+    try:
+        async with get_async_connection(db_path) as conn:
+            rows = await conn.execute(
+                "SELECT timestamp, glucose_mg_dl FROM cgm_readings "
+                "WHERE glucose_mg_dl BETWEEN 20 AND 600 "
+                "ORDER BY timestamp DESC LIMIT 2"
+            )
+            rows = await rows.fetchall()
+    except Exception:
+        logger.exception("DB query failed for get_current_glucose")
+        raise HTTPException(status_code=500, detail="Database error")
 
     if not rows:
         raise HTTPException(status_code=404, detail="No glucose data available")
@@ -75,7 +84,10 @@ async def get_current_glucose(request: Request) -> dict:
         "roc_mg_dl_per_min": roc,
         "age_min": round(age_min, 1),
     }
-    await redis.set(cache_key, json.dumps(result, default=str), ttl=TTL_LIVE)
+    try:
+        await redis.set(cache_key, json.dumps(result, default=str), ttl=TTL_LIVE)
+    except Exception:
+        logger.warning("Cache write failed for %s", cache_key)
     return result
 
 
@@ -92,27 +104,37 @@ async def get_glucose_history(request: Request, hours: int = 3) -> list:
 
     redis = request.app.state.redis
     cache_key = f"metrics:{hours}h:history"
-    cached = await redis.get(cache_key)
-    if cached:
-        return json.loads(cached)
+    try:
+        cached = await redis.get(cache_key)
+        if cached:
+            return json.loads(cached)
+    except Exception:
+        logger.warning("Cache read failed for %s", cache_key)
 
     db_path = request.app.state.db_path
     cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
 
-    async with get_async_connection(db_path) as conn:
-        rows = await conn.execute(
-            "SELECT timestamp, glucose_mg_dl FROM cgm_readings "
-            "WHERE timestamp >= ? AND glucose_mg_dl BETWEEN 20 AND 600 "
-            "ORDER BY timestamp ASC",
-            (cutoff.replace(tzinfo=None).isoformat(),),
-        )
-        rows = await rows.fetchall()
+    try:
+        async with get_async_connection(db_path) as conn:
+            rows = await conn.execute(
+                "SELECT timestamp, glucose_mg_dl FROM cgm_readings "
+                "WHERE timestamp >= ? AND glucose_mg_dl BETWEEN 20 AND 600 "
+                "ORDER BY timestamp ASC",
+                (cutoff.replace(tzinfo=None).isoformat(),),
+            )
+            rows = await rows.fetchall()
+    except Exception:
+        logger.exception("DB query failed for get_glucose_history hours=%d", hours)
+        raise HTTPException(status_code=500, detail="Database error")
 
     result = [
         {"timestamp": row["timestamp"], "glucose_mg_dl": float(row["glucose_mg_dl"])}
         for row in rows
     ]
-    await redis.set(cache_key, json.dumps(result), ttl=TTL_METRICS)
+    try:
+        await redis.set(cache_key, json.dumps(result), ttl=TTL_METRICS)
+    except Exception:
+        logger.warning("Cache write failed for %s", cache_key)
     return result
 
 
@@ -136,19 +158,26 @@ async def get_daily_stats(request: Request, date: str = "") -> dict:
     day_end = day_start + timedelta(days=1)
     redis = request.app.state.redis
     cache_key = f"history:{date}:daily_stats"
-    cached = await redis.get(cache_key)
-    if cached:
-        return json.loads(cached)
+    try:
+        cached = await redis.get(cache_key)
+        if cached:
+            return json.loads(cached)
+    except Exception:
+        logger.warning("Cache read failed for %s", cache_key)
 
     db_path = request.app.state.db_path
-    async with get_async_connection(db_path) as conn:
-        rows = await conn.execute(
-            "SELECT glucose_mg_dl FROM cgm_readings "
-            "WHERE timestamp >= ? AND timestamp < ? "
-            "AND glucose_mg_dl BETWEEN 20 AND 600",
-            (day_start.isoformat(), day_end.isoformat()),
-        )
-        rows = await rows.fetchall()
+    try:
+        async with get_async_connection(db_path) as conn:
+            rows = await conn.execute(
+                "SELECT glucose_mg_dl FROM cgm_readings "
+                "WHERE timestamp >= ? AND timestamp < ? "
+                "AND glucose_mg_dl BETWEEN 20 AND 600",
+                (day_start.isoformat(), day_end.isoformat()),
+            )
+            rows = await rows.fetchall()
+    except Exception:
+        logger.exception("DB query failed for get_daily_stats date=%s", date)
+        raise HTTPException(status_code=500, detail="Database error")
 
     readings = [float(r["glucose_mg_dl"]) for r in rows]
     if not readings:
@@ -163,7 +192,10 @@ async def get_daily_stats(request: Request, date: str = "") -> dict:
             "max_glucose": max(readings),
         }
 
-    await redis.set(cache_key, json.dumps(result), ttl=TTL_HISTORY)
+    try:
+        await redis.set(cache_key, json.dumps(result), ttl=TTL_HISTORY)
+    except Exception:
+        logger.warning("Cache write failed for %s", cache_key)
     return result
 
 
@@ -253,20 +285,32 @@ async def get_day_detail(request: Request, date: str) -> dict:
 
     redis = request.app.state.redis
     cache_key = f"history:{date}:day_detail"
-    cached = await redis.get(cache_key)
-    if cached:
-        return json.loads(cached)
+    try:
+        cached = await redis.get(cache_key)
+        if cached:
+            return json.loads(cached)
+    except Exception:
+        logger.warning("Cache read failed for %s", cache_key)
 
     day_end = day_start + timedelta(days=1)
     db_path = request.app.state.db_path
-    cgm = await _fetch_day_cgm(db_path, day_start.isoformat(), day_end.isoformat())
-    if not cgm:
-        raise HTTPException(status_code=404, detail=f"No data for {date}")
+    try:
+        cgm = await _fetch_day_cgm(db_path, day_start.isoformat(), day_end.isoformat())
+        if not cgm:
+            raise HTTPException(status_code=404, detail=f"No data for {date}")
+        boluses = await _fetch_day_boluses(db_path, day_start.isoformat(), day_end.isoformat())
+        basal = await _fetch_day_basal(db_path, day_start.isoformat(), day_end.isoformat())
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("DB query failed for get_day_detail date=%s", date)
+        raise HTTPException(status_code=500, detail="Database error")
 
-    boluses = await _fetch_day_boluses(db_path, day_start.isoformat(), day_end.isoformat())
-    basal = await _fetch_day_basal(db_path, day_start.isoformat(), day_end.isoformat())
     result = {"date": date, "cgm_readings": cgm, "bolus_events": boluses, "basal_events": basal}
-    await redis.set(cache_key, json.dumps(result, default=str), ttl=TTL_HISTORY)
+    try:
+        await redis.set(cache_key, json.dumps(result, default=str), ttl=TTL_HISTORY)
+    except Exception:
+        logger.warning("Cache write failed for %s", cache_key)
     logger.info("Day detail for %s: %d CGM, %d bolus, %d basal", date, len(cgm), len(boluses), len(basal))
     return result
 
@@ -281,18 +325,29 @@ async def get_day_iob(request: Request, date: str) -> list:
 
     redis = request.app.state.redis
     cache_key = f"history:{date}:iob_curve"
-    cached = await redis.get(cache_key)
-    if cached:
-        return json.loads(cached)
+    try:
+        cached = await redis.get(cache_key)
+        if cached:
+            return json.loads(cached)
+    except Exception:
+        logger.warning("Cache read failed for %s", cache_key)
 
     day_end = day_start + timedelta(days=1)
     window_start = day_start - timedelta(minutes=IOB_DIA_MINUTES)
     db_path = request.app.state.db_path
-    boluses = await _fetch_day_boluses(db_path, window_start.isoformat(), day_end.isoformat())
+    try:
+        boluses = await _fetch_day_boluses(db_path, window_start.isoformat(), day_end.isoformat())
+    except Exception:
+        logger.exception("DB query failed for get_day_iob date=%s", date)
+        raise HTTPException(status_code=500, detail="Database error")
+
     if not boluses:
         return []
 
-    curve = _compute_iob_curve(boluses, day_start, day_end)
-    await redis.set(cache_key, json.dumps(curve), ttl=TTL_HISTORY)
+    curve = await asyncio.to_thread(_compute_iob_curve, boluses, day_start, day_end)
+    try:
+        await redis.set(cache_key, json.dumps(curve), ttl=TTL_HISTORY)
+    except Exception:
+        logger.warning("Cache write failed for %s", cache_key)
     logger.info("IOB curve for %s: %d points from %d boluses", date, len(curve), len(boluses))
     return curve
