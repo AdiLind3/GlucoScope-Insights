@@ -6,6 +6,9 @@ import SkeletonCard from '@/shared/SkeletonCard'
 
 const SummaryTab = lazy(() => import('@/pages/metrics/SummaryTab'))
 const AGPTab = lazy(() => import('@/pages/metrics/AGPTab'))
+const TrendsTab = lazy(() => import('@/pages/metrics/TrendsTab'))
+const VariabilityTab = lazy(() => import('@/pages/metrics/VariabilityTab'))
+const RiskTab = lazy(() => import('@/pages/metrics/RiskTab'))
 
 const TABS = [
   { id: 'summary',     label: 'Summary',     path: '/metrics/summary'     },
@@ -34,10 +37,33 @@ function TabContent({ id, label }: { id: string; label: string }) {
       </Suspense>
     )
   }
-  if (id === 'agp' || id === 'trends') {
+  if (id === 'agp') {
     return (
       <Suspense fallback={<div className="p-4"><SkeletonCard className="h-72" /></div>}>
         <AGPTab />
+      </Suspense>
+    )
+  }
+  if (id === 'trends') {
+    return (
+      <Suspense fallback={<div className="p-4"><SkeletonCard className="h-72" /></div>}>
+        <TrendsTab />
+      </Suspense>
+    )
+  }
+  if (id === 'variability') {
+    return (
+      <Suspense fallback={<div className="p-4 grid grid-cols-2 gap-3">
+        {Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} className="h-24" />)}
+      </div>}>
+        <VariabilityTab />
+      </Suspense>
+    )
+  }
+  if (id === 'risk') {
+    return (
+      <Suspense fallback={<div className="p-4"><SkeletonCard className="h-40" /></div>}>
+        <RiskTab />
       </Suspense>
     )
   }
