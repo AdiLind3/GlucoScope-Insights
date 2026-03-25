@@ -168,7 +168,7 @@ class TestGlucoseHistory:
 
     def test_history_invalid_hours_returns_422(self, api_client) -> None:
         client, _ = api_client
-        response = client.get("/api/v1/glucose/history?hours=99")
+        response = client.get("/api/v1/glucose/history?hours=9999")
         assert response.status_code == 422
 
 
