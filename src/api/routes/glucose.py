@@ -3,6 +3,7 @@
 import json
 import logging
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 from slowapi import Limiter
@@ -10,12 +11,13 @@ from slowapi.util import get_remote_address
 
 from src.config.constants import TTL_LIVE, TTL_METRICS, TTL_HISTORY
 from src.database.connection import get_async_connection
+from src.services.iob_cob import calculate_iob
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/glucose", tags=["glucose"])
 limiter = Limiter(key_func=get_remote_address)
 
-_VALID_HISTORY_HOURS = range(1, 25)  # 1-24
+_MAX_HISTORY_HOURS = 2160  # 90 days
 
 
 # ---------------------------------------------------------------------------
@@ -85,8 +87,8 @@ async def get_current_glucose(request: Request) -> dict:
 @router.get("/history")
 @limiter.limit("60/minute")
 async def get_glucose_history(request: Request, hours: int = 3) -> list:
-    if hours not in _VALID_HISTORY_HOURS:
-        raise HTTPException(status_code=422, detail="hours must be between 1 and 24")
+    if not (1 <= hours <= _MAX_HISTORY_HOURS):
+        raise HTTPException(status_code=422, detail=f"hours must be between 1 and {_MAX_HISTORY_HOURS}")
 
     redis = request.app.state.redis
     cache_key = f"metrics:{hours}h:history"
@@ -163,3 +165,134 @@ async def get_daily_stats(request: Request, date: str = "") -> dict:
 
     await redis.set(cache_key, json.dumps(result), ttl=TTL_HISTORY)
     return result
+
+
+# ---------------------------------------------------------------------------
+# Helpers for /day/{date}
+# ---------------------------------------------------------------------------
+
+# IOB_DIA_MINUTES kept for the window_start lookback only; actual decay uses iob_cob.py model.
+IOB_DIA_MINUTES = 360  # 6-hour duration of insulin action
+
+
+async def _fetch_day_cgm(db_path: Path, start: str, end: str) -> list[dict]:
+    async with get_async_connection(db_path) as conn:
+        rows = await conn.execute(
+            "SELECT timestamp, glucose_mg_dl FROM cgm_readings "
+            "WHERE timestamp >= ? AND timestamp < ? "
+            "AND glucose_mg_dl BETWEEN 20 AND 600 ORDER BY timestamp",
+            (start, end))
+        rows = await rows.fetchall()
+    return [{"timestamp": r["timestamp"], "glucose_mg_dl": float(r["glucose_mg_dl"])} for r in rows]
+
+
+async def _fetch_day_boluses(db_path: Path, start: str, end: str) -> list[dict]:
+    async with get_async_connection(db_path) as conn:
+        rows = await conn.execute(
+            "SELECT timestamp, insulin_total, insulin_food, insulin_correction, "
+            "carbs_g, bolus_type, delivery_method FROM bolus_events "
+            "WHERE timestamp >= ? AND timestamp < ? AND completion_status = 'Completed' "
+            "ORDER BY timestamp",
+            (start, end))
+        rows = await rows.fetchall()
+    return [
+        {
+            "timestamp": r["timestamp"],
+            "insulin_total": float(r["insulin_total"]) if r["insulin_total"] is not None else None,
+            "insulin_food": float(r["insulin_food"]) if r["insulin_food"] is not None else None,
+            "insulin_correction": float(r["insulin_correction"]) if r["insulin_correction"] is not None else None,
+            "carbs_g": float(r["carbs_g"]) if r["carbs_g"] is not None else None,
+            "bolus_type": r["bolus_type"],
+            "delivery_method": r["delivery_method"],
+        }
+        for r in rows
+    ]
+
+
+async def _fetch_day_basal(db_path: Path, start: str, end: str) -> list[dict]:
+    async with get_async_connection(db_path) as conn:
+        rows = await conn.execute(
+            "SELECT timestamp, basal_rate, duration_mins, basal_type FROM basal_events "
+            "WHERE timestamp >= ? AND timestamp < ? ORDER BY timestamp",
+            (start, end))
+        rows = await rows.fetchall()
+    return [
+        {
+            "timestamp": r["timestamp"],
+            "basal_rate": float(r["basal_rate"]),
+            "duration_mins": float(r["duration_mins"]) if r["duration_mins"] is not None else None,
+            "basal_type": r["basal_type"],
+        }
+        for r in rows
+    ]
+
+
+def _compute_iob_curve(boluses: list[dict], day_start: datetime, day_end: datetime) -> list[dict]:
+    """Reconstruct IOB for each 5-min slot using the oref0 exponential model (iob_cob.py)."""
+    bolus_tuples: list[tuple[datetime, float]] = [
+        (datetime.fromisoformat(b["timestamp"]), b["insulin_total"])
+        for b in boluses
+        if b["insulin_total"] is not None
+    ]
+    result = []
+    current = day_start
+    while current < day_end:
+        iob = calculate_iob(bolus_tuples, current)
+        result.append({"timestamp": current.isoformat(), "iob_units": round(iob, 3)})
+        current += timedelta(minutes=5)
+    return result
+
+
+@router.get("/day/{date}")
+@limiter.limit("60/minute")
+async def get_day_detail(request: Request, date: str) -> dict:
+    try:
+        day_start = datetime.strptime(date, "%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(status_code=422, detail="date must be YYYY-MM-DD")
+
+    redis = request.app.state.redis
+    cache_key = f"history:{date}:day_detail"
+    cached = await redis.get(cache_key)
+    if cached:
+        return json.loads(cached)
+
+    day_end = day_start + timedelta(days=1)
+    db_path = request.app.state.db_path
+    cgm = await _fetch_day_cgm(db_path, day_start.isoformat(), day_end.isoformat())
+    if not cgm:
+        raise HTTPException(status_code=404, detail=f"No data for {date}")
+
+    boluses = await _fetch_day_boluses(db_path, day_start.isoformat(), day_end.isoformat())
+    basal = await _fetch_day_basal(db_path, day_start.isoformat(), day_end.isoformat())
+    result = {"date": date, "cgm_readings": cgm, "bolus_events": boluses, "basal_events": basal}
+    await redis.set(cache_key, json.dumps(result, default=str), ttl=TTL_HISTORY)
+    logger.info("Day detail for %s: %d CGM, %d bolus, %d basal", date, len(cgm), len(boluses), len(basal))
+    return result
+
+
+@router.get("/day/{date}/iob")
+@limiter.limit("30/minute")
+async def get_day_iob(request: Request, date: str) -> list:
+    try:
+        day_start = datetime.strptime(date, "%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(status_code=422, detail="date must be YYYY-MM-DD")
+
+    redis = request.app.state.redis
+    cache_key = f"history:{date}:iob_curve"
+    cached = await redis.get(cache_key)
+    if cached:
+        return json.loads(cached)
+
+    day_end = day_start + timedelta(days=1)
+    window_start = day_start - timedelta(minutes=IOB_DIA_MINUTES)
+    db_path = request.app.state.db_path
+    boluses = await _fetch_day_boluses(db_path, window_start.isoformat(), day_end.isoformat())
+    if not boluses:
+        return []
+
+    curve = _compute_iob_curve(boluses, day_start, day_end)
+    await redis.set(cache_key, json.dumps(curve), ttl=TTL_HISTORY)
+    logger.info("IOB curve for %s: %d points from %d boluses", date, len(curve), len(boluses))
+    return curve

@@ -1,0 +1,77 @@
+import { useState } from 'react'
+import { useGlucoseHistory } from '@/hooks/useGlucoseHistory'
+import { useLiveStatus } from '@/hooks/useLiveStatus'
+import { useIOBCurve } from '@/hooks/useIOBCurve'
+import { useCurrentGlucose } from '@/hooks/useCurrentGlucose'
+import { useSyncStatus } from '@/hooks/useSyncStatus'
+import AmbientGlow from '@/features/live/AmbientGlow'
+import GlucoseHero from '@/features/live/GlucoseHero'
+import GlucoseTrace from '@/features/live/GlucoseTrace'
+import IBCChart from '@/features/live/IBCChart'
+import SyncButton from '@/features/live/SyncButton'
+import TracePicker from '@/features/live/TracePicker'
+import SkeletonCard from '@/shared/SkeletonCard'
+
+export default function LivePage() {
+  const [traceHours, setTraceHours] = useState<3 | 6 | 12 | 24>(3)
+  const { data: live, isLoading: liveLoading } = useLiveStatus()
+  const { data: current } = useCurrentGlucose()
+  const { data: iobCurve = [] } = useIOBCurve()
+  const { data: syncStatus } = useSyncStatus()
+  const { data: history = [] } = useGlucoseHistory(traceHours, { staleTime: 5_000, refetchInterval: 30_000 })
+
+  return (
+    <div className="relative min-h-screen">
+      <AmbientGlow />
+
+      {/* Header */}
+      <div className="relative z-10 flex items-center justify-between px-5 pt-4 pb-1">
+        <div className="flex items-center gap-2">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-live-dot" />
+          <h1 className="text-xs font-bold tracking-widest text-gray-500 uppercase">Live</h1>
+        </div>
+        <SyncButton lastSync={syncStatus?.nightscout?.last_sync ?? null} />
+      </div>
+
+      {/* Glucose hero */}
+      <div className="relative z-10">
+        {liveLoading ? (
+          <SkeletonCard className="mx-4 mt-3" />
+        ) : live ? (
+          <GlucoseHero
+            glucose={live.glucose_mg_dl}
+            trend={live.trend}
+            roc={live.roc_mg_dl_per_min}
+            ageMin={current?.age_min ?? 0}
+          />
+        ) : null}
+      </div>
+
+      {/* Glucose trace */}
+      <div className="relative z-10 mx-4 mb-4 bg-surface-card/70 backdrop-blur-sm rounded-2xl border border-surface-border py-3">
+        <TracePicker value={traceHours} onChange={setTraceHours} />
+        <GlucoseTrace
+          data={history}
+          iobCurve={iobCurve}
+          cobGrams={live?.cob_grams ?? 0}
+          height={160}
+        />
+      </div>
+
+      {/* IOB/COB/Basal chart */}
+      <div className="relative z-10 mx-4 mb-6">
+        {live ? (
+          <IBCChart
+            iob={live.iob_units}
+            cob={live.cob_grams}
+            basalRate={live.basal_rate_u_hr}
+            isTempBasal={live.is_temp_basal}
+            iobCurve={iobCurve}
+          />
+        ) : (
+          <SkeletonCard />
+        )}
+      </div>
+    </div>
+  )
+}

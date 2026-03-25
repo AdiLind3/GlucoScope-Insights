@@ -13,6 +13,38 @@
 
 ---
 
+## Session 9 Progress (2026-03-21)
+
+**Status: Tasks 1-12 COMPLETE. Task 13 (commit) pending.**
+
+| Task | Status | Notes |
+|---|---|---|
+| 1 — Scaffold | DONE | Vite + React TS, all deps, configs |
+| 2 — TypeScript types | DONE | live.ts, glucose.ts, metrics.ts, sync.ts |
+| 3 — Axios + Zustand | DONE | client.ts, store.ts |
+| 4 — Data hooks | DONE | All 6 hooks + MSW handlers |
+| 5 — App shell | DONE | router.tsx, main.tsx, placeholder pages |
+| 6 — Shared components | DONE | SkeletonCard, Toast, BottomSheet |
+| 7 — Responsive layout | DONE | Layout, Sidebar, BottomNav, useLayout |
+| 8 — AmbientGlow + GlucoseHero | DONE | Clinical Noir design: Bebas Neue, glow, animated arrows |
+| 9 — GlucoseTrace | DONE | Prediction-ready ChartPoint model, IOB/COB tooltip |
+| 10 — IBCChart | DONE | Colored-border stat chips, basal 2dp |
+| 11 — SyncButton | DONE | Spin + toast |
+| 12 — LivePage assembly | DONE | Full composition with backdrop-blur |
+| 13 — Tests + commit | PENDING | 14/14 tests pass, tsc clean — just needs commit |
+
+**Extra improvements beyond plan:**
+- `tsconfig.app.json` — added `paths: { "@/*": ["src/*"] }` so IDE resolves `@` alias
+- Fonts: Bebas Neue (display numbers) + Manrope (body) loaded via Google Fonts in index.css
+- Custom CSS keyframes: `pulse-up`, `pulse-down`, `live-dot` for trend arrow + header animations
+- `GlucoseTrace` is prediction-ready: unified `ChartPoint` model (`actual | predicted | iob | cob`); dashed violet prediction line renders automatically when `predictionData` prop is passed
+- Hover tooltip on `GlucoseTrace` shows IOB + COB for prediction-region timestamps
+- Basal display capped to 2 significant decimal places (`+n.toFixed(2)`)
+- `tests/setup.ts` — `ResizeObserver` polyfill for Recharts in jsdom
+- RTL v16 `waitFor` pattern corrected: `expect()` inside `waitFor` instead of bare return
+
+---
+
 ## File Map
 
 ```
@@ -1747,10 +1779,10 @@ git commit -m "feat(frontend): live dashboard — scaffold, data layer, layout, 
 
 After completing all tasks, the following must all be true:
 
-- [ ] `npx vitest run` — all tests pass (minimum: 10 tests across hooks + components)
-- [ ] `npx tsc --noEmit` — zero TypeScript errors
-- [ ] Live page at `http://localhost:5173/` shows real glucose data from the backend
-- [ ] Ambient glow shifts color when glucose zone changes (test by temporarily editing mock or waiting for real data)
+- [x] `npx vitest run` — 14/14 tests pass across 7 files
+- [x] `npx tsc --noEmit` — zero TypeScript errors
+- [ ] Live page at `http://localhost:5173/` shows real glucose data from the backend (needs end-to-end run)
+- [ ] Ambient glow shifts color when glucose zone changes
 - [ ] Responsive layout: sidebar on desktop (`>= 768px`), bottom tabs on mobile
 - [ ] Center camera FAB is visible in the mobile bottom nav
 - [ ] Sync button triggers `POST /api/v1/sync/nightscout` and shows a toast

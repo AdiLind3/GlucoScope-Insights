@@ -1,3 +1,6 @@
+# Worktrees
+.worktrees/
+
 # Python
 __pycache__/
 *.py[cod]
@@ -5,6 +8,7 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+azure-sync/.venv/
 *.egg-info/
 dist/
 build/
@@ -28,7 +32,7 @@ dmypy.json
 .env.*.local
 
 # IDE
-.vscode/
+
 .idea/
 *.swp
 *.swo
@@ -77,6 +81,14 @@ frontend/node_modules/
 # Azure
 *.publishsettings
 .azure/
+azure-sync/AzuriteConfig
+azure-sync/__azurite_db_*.json
+azure-sync/__blobstorage__/
+azure-sync/__queuestorage__/
+azure-sync/__pycache__/
+# Azure Functions local secrets (never commit)
+azure-sync/local.settings.json
+local.settings.json
 
 # Jupyter
 .ipynb_checkpoints/
@@ -84,3 +96,6 @@ frontend/node_modules/
 
 # Coverage reports
 coverage.xml
+
+.python_packages
+.vscode/

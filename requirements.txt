@@ -60,3 +60,10 @@ apscheduler==3.10.4
 # pip install tconnectsync   - Tandem t:slim X2 data sync (requires setuptools)
 # pip install GluPredKit     - LSTM glucose prediction pipeline
 setuptools==68.0.0           # required by tconnectsync (pkg_resources)
+
+
+# Azure
+azure-functions 
+
+tconnectsync
+azure-storage-blob

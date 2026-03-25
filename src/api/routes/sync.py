@@ -119,6 +119,8 @@ async def _invalidate_cache(request: Request) -> None:
         return
     await redis.invalidate_pattern("live:*")
     await redis.invalidate_pattern("metrics:*")
+    await redis.invalidate_pattern("history:*:iob_curve")
+    await redis.invalidate_pattern("history:*:day_detail")
     logger.info("Cache invalidated after sync")
 
 

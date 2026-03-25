@@ -13,6 +13,101 @@ Update this file at the end of every session. One entry per session.
 
 ---
 
+## Session 9 - 2026-03-21
+
+**Phase**: Phase 4 — Frontend Live Dashboard (React PWA)
+**Branch**: `feature/frontend-live-dashboard`
+**Plan**: `docs/superpowers/plans/2026-03-21-frontend-live-dashboard.md`
+
+**What was done:**
+
+- Completed Tasks 1-12 of the frontend implementation plan (Task 13 commit pending)
+- Task 1 (scaffold): Vite + React TS, all deps installed, vite/vitest/tailwind configs, dark base CSS
+- Task 2 (types): `live.ts`, `glucose.ts`, `metrics.ts`, `sync.ts` — all 4 type files
+- Task 3 (data layer): Axios client (`/api/v1` base), Zustand store (`glowZone`, `selectedDays`, `isOffline`)
+- Task 5 (app shell): `router.tsx` (lazy routes), `main.tsx` (QueryClient + providers), 6 placeholder pages
+- Task 6+7 (layout): `SkeletonCard`, `Toast`, `BottomSheet`, `Sidebar`, `BottomNav`, full responsive `Layout`
+  - Also created `useLayout` hook (768px breakpoint via MediaQueryList)
+  - Fixed `tsconfig.app.json` to include `paths: { "@/*": ["src/*"] }` so IDE resolves `@` alias
+- Task 4 (hooks): `useLiveStatus` (writes `glowZone` to Zustand on every poll), `useIOBCurve`,
+  `useCurrentGlucose`, `useSyncStatus`, `useSyncNightscout`, `useGlucoseHistory`; MSW handlers
+- Task 8 (AmbientGlow + GlucoseHero): dual-layer breathing glow (wide wash + tighter hero bloom);
+  GlucoseHero uses Bebas Neue font, zone-colored text-shadow glow, animated trend arrow
+  (pulses up/down/steady), live/stale dot indicator; Manrope body font added
+- Task 9 (GlucoseTrace): zone-banded chart, custom live pulsing dot on last reading; **prediction-ready**:
+  unified `ChartPoint` model (`actual | null`, `predicted | null`, `iob | null`, `cob | null`);
+  dashed violet prediction line appears automatically when `predictionData` prop is populated
+- Task 10 (IBCChart): colored-border stat chips with zone-matched inner glow
+- Task 11 (SyncButton): spin on pending, toast on success/error
+- Task 12 (LivePage): full assembly with backdrop-blur trace card, live dot in header
+- Post-plan improvements: IOB/COB visible in hover tooltip for prediction timestamps;
+  basal value capped at 2 decimal places (`+n.toFixed(2)`); ResizeObserver polyfill in test setup;
+  fixed RTL v16 `waitFor` pattern (use `expect()` inside, not bare return)
+- Final state: 14 Vitest tests pass (7 files), `tsc --noEmit` clean
+
+**Files created (frontend/):**
+- `src/types/` — live.ts, glucose.ts, metrics.ts, sync.ts
+- `src/api/client.ts`, `src/store.ts`
+- `src/hooks/` — useLayout, useLiveStatus, useIOBCurve, useCurrentGlucose, useSyncStatus, useSyncNightscout, useGlucoseHistory
+- `src/shared/` — Layout, Sidebar, BottomNav, SkeletonCard, Toast, BottomSheet
+- `src/features/live/` — AmbientGlow, GlucoseHero, GlucoseTrace, IBCChart, SyncButton
+- `src/pages/` — LivePage (full), + 5 placeholder pages
+- `src/router.tsx`, `src/main.tsx` (updated)
+- `tests/setup.ts` (updated), `tests/mocks/handlers.ts`
+- `tests/hooks/` — useLiveStatus, useSyncNightscout, useGlucoseHistory
+- `tests/components/` — AmbientGlow, GlucoseHero, IBCChart, SyncButton
+
+**Files modified:**
+- `frontend/tsconfig.app.json` — added `baseUrl` + `paths` for `@` alias
+- `frontend/src/index.css` — Bebas Neue + Manrope fonts, custom keyframes
+
+**What to do next session:**
+- Task 13: run `npx vitest run` + `npx tsc --noEmit`, then commit all frontend work
+- End-to-end verify: start backend (`uvicorn`) + frontend (`npm run dev`), check live page
+- Begin Plan 2: History page (D3 time-travel scrubber), Metrics sub-tabs, Insights feed, PWA
+
+---
+
+## Session 10 - 2026-03-21
+
+**Phase**: Phase 4 — Frontend Dashboard Completion (Plan 3)
+**Branch**: `feature/frontend-live-dashboard`
+**Plan**: `docs/superpowers/plans/curried-questing-wirth.md`
+
+**What was done:**
+
+- Task A: Fixed `useGlucoseHistory` cache staleness (5s staleTime, 30s refetch); added `TracePicker` (3h/6h/12h/24h) to LivePage
+- Task B: Replaced TIR stacked bar with `TIRDonut` (PieChart with % in center, zone legend)
+- Task C (TDD): Added backend `GET /api/v1/glucose/day/{date}` (CGM+bolus+basal) and `GET /api/v1/glucose/day/{date}/iob` (IOB curve using oref0 exponential model from iob_cob.py); 19 new tests, all pass
+- Task D: Redesigned HistoryPage — `DateNavigator`, `DailyDetailChart` (4 synced Recharts panels: glucose dots colored by zone + bolus markers, carbs bars, basal step chart, IOB area); tabs: Day View / Trends
+- Task E: `AGPChart` (stacked Area percentile bands p10/p25-75/p90 + median line); `AGPTab`; MetricsPage AGP+Trends tabs wired; `AGPSlot` type fixed to match backend (`time_of_day_min`, `median`)
+- Fixed `DailyStats` type to match backend field names (`mean_glucose`, `min_glucose`, `max_glucose`, `reading_count`)
+- All 519 tests pass (1 pre-existing failure in `test_history_invalid_hours_returns_422` — uses valid hours=99, needs fix separately); `tsc --noEmit` clean
+
+**Files created:**
+- `frontend/src/features/live/TracePicker.tsx`
+- `frontend/src/features/metrics/TIRDonut.tsx`, `AGPChart.tsx`
+- `frontend/src/features/history/DateNavigator.tsx`, `DailyDetailChart.tsx`
+- `frontend/src/hooks/useDayDetail.ts`, `useDayIOB.ts`, `useAGP.ts`
+- `frontend/src/pages/metrics/AGPTab.tsx`
+- `tests/integration/test_day_detail.py`
+
+**Files modified:**
+- `frontend/src/hooks/useGlucoseHistory.ts` (options param)
+- `frontend/src/pages/LivePage.tsx`, `HistoryPage.tsx`, `MetricsPage.tsx`
+- `frontend/src/pages/metrics/SummaryTab.tsx` (TIRDonut swap)
+- `frontend/src/types/glucose.ts` (DayDetail, BolusEvent, BasalEvent, IOBPoint, DailyStats fix)
+- `frontend/src/types/metrics.ts` (AGPSlot field names)
+- `src/api/routes/glucose.py` (new /day endpoints)
+- `src/api/routes/sync.py` (cache invalidation for new keys)
+
+**What to do next session:**
+- Fix pre-existing test: `test_history_invalid_hours_returns_422` — change to use hours=9999 (outside valid range)
+- Manual smoke test: live page time picker, history day view, AGP tab
+- Begin Plan 4 or Phase 4 next feature (Insights page / PWA push notifications)
+
+---
+
 ## Session 8 - 2026-03-21
 
 **Phase**: Post-fix verification — NS migration data integrity

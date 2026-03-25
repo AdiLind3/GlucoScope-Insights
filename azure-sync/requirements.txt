@@ -1,0 +1,6 @@
+# Azure Functions timer trigger: Tandem Source -> Nightscout sync
+# Python 3.11 (Azure Functions v4 max supported version)
+
+azure-functions
+tconnectsync
+setuptools==68.0.0
