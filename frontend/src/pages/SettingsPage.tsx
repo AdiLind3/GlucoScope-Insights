@@ -3,6 +3,7 @@ import { format, parseISO } from 'date-fns'
 import { useAppStore } from '@/store'
 import { useSyncStatus } from '@/hooks/useSyncStatus'
 import { useSyncNightscout } from '@/hooks/useSyncNightscout'
+import { useMetricsSummary } from '@/hooks/useMetricsSummary'
 
 function formatSync(ts: string | null): string {
   if (!ts) return 'Never'
@@ -56,6 +57,7 @@ export default function SettingsPage() {
   const { data: syncStatus } = useSyncStatus()
   const { mutate: syncNow, isPending } = useSyncNightscout()
   const isOffline = useAppStore((s) => s.isOffline)
+  const { data: summary } = useMetricsSummary()
 
   return (
     <div className="min-h-screen">
@@ -110,6 +112,25 @@ export default function SettingsPage() {
           )}
         </div>
       </div>
+
+      {/* Data Coverage card */}
+      {summary && (
+        <div className="mx-4 mt-4 bg-surface-card rounded-2xl border border-surface-border px-4 py-4">
+          <div className="text-[10px] font-bold tracking-widest text-gray-500 uppercase mb-4">
+            Data Coverage
+          </div>
+          {[
+            ['Sensor Active', `${summary.sensor_usage_pct.toFixed(0)}%`],
+            ['Period', `${summary.period_days} days`],
+            ['Total Readings', summary.reading_count.toLocaleString()],
+          ].map(([key, val]) => (
+            <div key={key} className="flex items-center justify-between py-2 border-b border-surface-border last:border-0">
+              <span className="text-xs text-gray-500">{key}</span>
+              <span className="text-xs font-medium text-gray-300">{val}</span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* About card */}
       <div className="mx-4 mt-4 bg-surface-card rounded-2xl border border-surface-border px-4 py-4">
