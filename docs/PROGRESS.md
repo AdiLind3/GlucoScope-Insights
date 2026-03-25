@@ -68,6 +68,46 @@ Update this file at the end of every session. One entry per session.
 
 ---
 
+## Session 10 - 2026-03-21
+
+**Phase**: Phase 4 — Frontend Dashboard Completion (Plan 3)
+**Branch**: `feature/frontend-live-dashboard`
+**Plan**: `docs/superpowers/plans/curried-questing-wirth.md`
+
+**What was done:**
+
+- Task A: Fixed `useGlucoseHistory` cache staleness (5s staleTime, 30s refetch); added `TracePicker` (3h/6h/12h/24h) to LivePage
+- Task B: Replaced TIR stacked bar with `TIRDonut` (PieChart with % in center, zone legend)
+- Task C (TDD): Added backend `GET /api/v1/glucose/day/{date}` (CGM+bolus+basal) and `GET /api/v1/glucose/day/{date}/iob` (IOB curve using oref0 exponential model from iob_cob.py); 19 new tests, all pass
+- Task D: Redesigned HistoryPage — `DateNavigator`, `DailyDetailChart` (4 synced Recharts panels: glucose dots colored by zone + bolus markers, carbs bars, basal step chart, IOB area); tabs: Day View / Trends
+- Task E: `AGPChart` (stacked Area percentile bands p10/p25-75/p90 + median line); `AGPTab`; MetricsPage AGP+Trends tabs wired; `AGPSlot` type fixed to match backend (`time_of_day_min`, `median`)
+- Fixed `DailyStats` type to match backend field names (`mean_glucose`, `min_glucose`, `max_glucose`, `reading_count`)
+- All 519 tests pass (1 pre-existing failure in `test_history_invalid_hours_returns_422` — uses valid hours=99, needs fix separately); `tsc --noEmit` clean
+
+**Files created:**
+- `frontend/src/features/live/TracePicker.tsx`
+- `frontend/src/features/metrics/TIRDonut.tsx`, `AGPChart.tsx`
+- `frontend/src/features/history/DateNavigator.tsx`, `DailyDetailChart.tsx`
+- `frontend/src/hooks/useDayDetail.ts`, `useDayIOB.ts`, `useAGP.ts`
+- `frontend/src/pages/metrics/AGPTab.tsx`
+- `tests/integration/test_day_detail.py`
+
+**Files modified:**
+- `frontend/src/hooks/useGlucoseHistory.ts` (options param)
+- `frontend/src/pages/LivePage.tsx`, `HistoryPage.tsx`, `MetricsPage.tsx`
+- `frontend/src/pages/metrics/SummaryTab.tsx` (TIRDonut swap)
+- `frontend/src/types/glucose.ts` (DayDetail, BolusEvent, BasalEvent, IOBPoint, DailyStats fix)
+- `frontend/src/types/metrics.ts` (AGPSlot field names)
+- `src/api/routes/glucose.py` (new /day endpoints)
+- `src/api/routes/sync.py` (cache invalidation for new keys)
+
+**What to do next session:**
+- Fix pre-existing test: `test_history_invalid_hours_returns_422` — change to use hours=9999 (outside valid range)
+- Manual smoke test: live page time picker, history day view, AGP tab
+- Begin Plan 4 or Phase 4 next feature (Insights page / PWA push notifications)
+
+---
+
 ## Session 8 - 2026-03-21
 
 **Phase**: Post-fix verification — NS migration data integrity

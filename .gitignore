@@ -78,6 +78,11 @@ frontend/node_modules/
 # Azure
 *.publishsettings
 .azure/
+azure-sync/AzuriteConfig
+azure-sync/__azurite_db_*.json
+azure-sync/__blobstorage__/
+azure-sync/__queuestorage__/
+azure-sync/__pycache__/
 # Azure Functions local secrets (never commit)
 azure-sync/local.settings.json
 local.settings.json
@@ -90,3 +95,4 @@ local.settings.json
 coverage.xml
 
 .python_packages
+.vscode/
