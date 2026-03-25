@@ -35,9 +35,10 @@ interface Props {
   pattern: Pattern
   index: number
   onDismiss: () => void
+  onRemindLater: () => void
 }
 
-export default function InsightCard({ pattern, index, onDismiss }: Props) {
+export default function InsightCard({ pattern, index, onDismiss, onRemindLater }: Props) {
   const style = SEVERITY_STYLES[pattern.severity] ?? SEVERITY_STYLES.medium
   const label = PATTERN_LABELS[pattern.pattern_type] ?? pattern.pattern_type
   const description = PATTERN_DESCRIPTIONS[pattern.pattern_type]
@@ -50,9 +51,8 @@ export default function InsightCard({ pattern, index, onDismiss }: Props) {
   const isTop = index === 0
 
   function handleDragEnd(_: unknown, info: { offset: { x: number } }) {
-    if (Math.abs(info.offset.x) > 90) {
-      onDismiss()
-    }
+    if (info.offset.x > 90) onDismiss()
+    else if (info.offset.x < -90) onRemindLater()
   }
 
   return (

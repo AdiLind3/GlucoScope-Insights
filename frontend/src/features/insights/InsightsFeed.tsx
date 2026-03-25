@@ -3,19 +3,48 @@ import { CheckCircle2 } from 'lucide-react'
 import InsightCard from './InsightCard'
 import type { Pattern } from '@/types/metrics'
 
+const DISMISS_KEY = 'gv-dismissed-insights'
+const REMIND_KEY = 'gv-remind-insights'
+const TTL_MS = 24 * 60 * 60 * 1000
+
+function getStored(key: string): Record<string, number> {
+  try { return JSON.parse(localStorage.getItem(key) ?? '{}') }
+  catch { return {} }
+}
+
+function isExpired(ts: number) {
+  return Date.now() - ts > TTL_MS
+}
+
 interface Props {
   patterns: Pattern[]
 }
 
 export default function InsightsFeed({ patterns }: Props) {
   const detected = patterns.filter((p) => p.detected)
-  const [dismissed, setDismissed] = useState<Set<string>>(new Set())
-
-  const visible = detected.filter((p) => !dismissed.has(p.pattern_type))
+  const [tick, setTick] = useState(0)
 
   function dismiss(patternType: string) {
-    setDismissed((prev) => new Set([...prev, patternType]))
+    const stored = getStored(DISMISS_KEY)
+    stored[patternType] = Date.now()
+    localStorage.setItem(DISMISS_KEY, JSON.stringify(stored))
+    setTick((t) => t + 1)
   }
+
+  function remindLater(patternType: string) {
+    const stored = getStored(REMIND_KEY)
+    stored[patternType] = Date.now()
+    localStorage.setItem(REMIND_KEY, JSON.stringify(stored))
+    setTick((t) => t + 1)
+  }
+
+  const dismissed = getStored(DISMISS_KEY)
+  const reminded = getStored(REMIND_KEY)
+  const visible = detected.filter((p) => {
+    if (dismissed[p.pattern_type] && !isExpired(dismissed[p.pattern_type])) return false
+    if (reminded[p.pattern_type] && !isExpired(reminded[p.pattern_type])) return false
+    return true
+  })
 
   if (detected.length === 0) {
     return (
@@ -30,19 +59,22 @@ export default function InsightsFeed({ patterns }: Props) {
   }
 
   if (visible.length === 0) {
+    const count = Object.keys(dismissed).filter((k) => !isExpired(dismissed[k])).length
     return (
       <div className="flex flex-col items-center justify-center py-24 text-center px-6">
         <CheckCircle2 size={36} className="text-emerald-600 mb-4" strokeWidth={1.5} />
         <div className="text-sm font-semibold text-gray-300 mb-1">All insights reviewed</div>
         <div className="text-xs text-gray-600">
-          {dismissed.size} insight{dismissed.size !== 1 ? 's' : ''} dismissed.
-          Change time range to refresh.
+          {count} insight{count !== 1 ? 's' : ''} dismissed. Change time range to refresh.
         </div>
       </div>
     )
   }
 
   const stackCount = Math.min(visible.length, 4)
+
+  // tick is read to trigger re-render on dismiss/remind
+  void tick
 
   return (
     <div className="px-4">
@@ -56,6 +88,7 @@ export default function InsightsFeed({ patterns }: Props) {
             pattern={pattern}
             index={i}
             onDismiss={() => dismiss(pattern.pattern_type)}
+            onRemindLater={() => remindLater(pattern.pattern_type)}
           />
         ))}
       </div>
