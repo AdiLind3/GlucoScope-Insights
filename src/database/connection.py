@@ -125,6 +125,8 @@ CREATE TABLE IF NOT EXISTS predictions (
     lower_band_mg_dl REAL NOT NULL,
     upper_band_mg_dl REAL NOT NULL
 );
+
+CREATE INDEX IF NOT EXISTS idx_predictions_predicted_at ON predictions (predicted_at);
 """
 
 
