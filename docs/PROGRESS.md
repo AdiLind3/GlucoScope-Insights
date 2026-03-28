@@ -4,6 +4,50 @@ Update this file at the end of every session. One entry per session.
 
 ---
 
+## Session 12 - 2026-03-28
+
+**Phase**: Phase 3 extension — prediction accuracy tracking + fine-tuning pipeline
+
+**What was done:**
+
+- Added `model_version TEXT DEFAULT 'base'` column to `prediction_steps` schema with auto-migration on startup
+- Built `src/services/evaluator.py`: `PredictionEvaluator` computes RMSE, MAE, MARD, Clarke Error Grid (zones A-E) per model per horizon (h15/h30/h60) with 5-min CGM match tolerance
+- Added `GET /api/v1/predictions/accuracy` endpoint — returns overall + per-version breakdown, 5-min Redis cache
+- `EnsemblePredictor` now exposes `model_version` property and passes it through to `_persist_steps`
+- Added `GLUFORMER_LOCAL_PATH` to `src/config/settings.py` and `.env.example` so a fine-tuned checkpoint can be swapped in without code changes
+- `scripts/export_for_training.py`: exports 80/20 train/val CSVs chronologically from SQLite for Colab upload
+- Frontend types: `AccuracyResult`, `HorizonMetrics`, `ClarkeZones` added to `frontend/src/types/predictions.ts`
+- `frontend/src/hooks/useAccuracy.ts`: React Query hook polling `/predictions/accuracy`
+- `frontend/src/pages/metrics/AccuracyTab.tsx`: new tab — RMSE bars, MARD gauges, Clarke zone bars, before/after version banner
+- `frontend/src/pages/MetricsPage.tsx`: wired "Accuracy" tab
+
+**Files created:**
+- `src/services/evaluator.py`
+- `scripts/export_for_training.py`
+- `frontend/src/hooks/useAccuracy.ts`
+- `frontend/src/pages/metrics/AccuracyTab.tsx`
+- `tests/unit/test_evaluator.py`
+- `tests/unit/test_prediction_steps_schema.py`
+- `tests/unit/test_predictor_checkpoint.py`
+- `tests/integration/test_accuracy_route.py`
+
+**Files modified:**
+- `src/database/connection.py` (model_version column + migration)
+- `src/services/glucose_predictor.py` (model_version property)
+- `src/api/routes/predictions.py` (accuracy endpoint + model_version in persist)
+- `src/config/settings.py` (GLUFORMER_LOCAL_PATH)
+- `frontend/src/types/predictions.ts` (accuracy types)
+- `frontend/src/pages/MetricsPage.tsx` (Accuracy tab wired)
+- `.env.example` (GLUFORMER_LOCAL_PATH documented)
+- `.gitignore` (exports/ excluded)
+
+**What to do next session:**
+- Run the fine-tuning pipeline: export CSVs, upload to Colab, fine-tune, download checkpoint, activate via .env
+- Phase 4: meal logging + Moondream2 carb estimation
+- Phase 5: Settings advisor (IC/ISF/basal autotune)
+
+---
+
 ## Session 11 - 2026-03-28
 
 **Phase**: Bug fixes — predictions route + Gluformer inference
