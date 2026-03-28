@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
 """Glucose prediction engine: Ridge+RF (Tier 1) + Gluformer-tiny (Tier 3) ensemble."""
 import logging
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
 import numpy as np
+import torch
 
 logger = logging.getLogger(__name__)
 
@@ -122,6 +124,7 @@ class GluformerPredictor:
         self._model_path: str = model_path or PREDICTION_GLUFORMER_MODEL_ID
         self._model: Any = None
         self._len_seq: int = PREDICTION_GLUFORMER_DEFAULT_LEN_SEQ
+        self._lock = threading.Lock()
 
     def _load(self) -> None:
         """Lazy-load model from HuggingFace (or local fine-tuned path)."""
@@ -134,10 +137,13 @@ class GluformerPredictor:
 
     def predict(self, readings: list[tuple[datetime, float]]) -> tuple[list[float], list[float]]:
         """Return (predictions[12], log_vars[12]) for next 60 min at 5-min intervals."""
-        import torch
+        if not readings:
+            raise ValueError("predict() requires at least one reading")
 
         if self._model is None:
-            self._load()
+            with self._lock:
+                if self._model is None:
+                    self._load()
 
         glucose_vals = [r[1] for r in readings]
         timestamps = [r[0] for r in readings]

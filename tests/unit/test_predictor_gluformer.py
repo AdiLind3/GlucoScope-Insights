@@ -11,7 +11,7 @@ def _make_readings(n: int, base: float = 120.0) -> list[tuple[datetime, float]]:
     return [(t0 + timedelta(minutes=5 * i), base + i * 0.1) for i in range(n)]
 
 
-def _mock_gluformer() -> MagicMock:
+def _mock_gluformer(len_seq: int = 24) -> MagicMock:
     mock = MagicMock()
     mock.return_value = (
         torch.tensor([100.0 + i for i in range(12)]),
@@ -84,3 +84,23 @@ def test_gluformer_predictions_are_floats():
     predictor._len_seq = 24
     preds, _ = predictor.predict(_make_readings(30))
     assert all(isinstance(p, float) for p in preds)
+
+
+def test_gluformer_predict_raises_on_empty_readings():
+    predictor = GluformerPredictor()
+    predictor._model = _mock_gluformer()
+    predictor._len_seq = 24
+    with pytest.raises(ValueError, match="at least one reading"):
+        predictor.predict([])
+
+
+def test_gluformer_pad_glucose_uses_first_real_value():
+    predictor = GluformerPredictor()
+    mock_model = _mock_gluformer()
+    predictor._model = mock_model
+    predictor._len_seq = 24
+    readings = _make_readings(10)
+    predictor.predict(readings)
+    call_args = mock_model.call_args[0]
+    glucose_passed = call_args[2]
+    assert glucose_passed[0] == readings[0][1]
