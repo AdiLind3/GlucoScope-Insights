@@ -110,3 +110,49 @@ class RidgeRFPredictor:
             rf_pred = float(rf.predict(features)[0])
             result[f"p{horizon}"] = (ridge_pred + rf_pred) / 2.0
         return result
+
+
+class GluformerPredictor:
+    """Gluformer-tiny transformer predictor with uncertainty quantification."""
+
+    SUBJECT_ID = 0
+
+    def __init__(self, model_path: str | None = None) -> None:
+        from src.config.constants import PREDICTION_GLUFORMER_DEFAULT_LEN_SEQ, PREDICTION_GLUFORMER_MODEL_ID
+        self._model_path: str = model_path or PREDICTION_GLUFORMER_MODEL_ID
+        self._model: Any = None
+        self._len_seq: int = PREDICTION_GLUFORMER_DEFAULT_LEN_SEQ
+
+    def _load(self) -> None:
+        """Lazy-load model from HuggingFace (or local fine-tuned path)."""
+        from transformers import AutoConfig, AutoModel
+        config = AutoConfig.from_pretrained(self._model_path, trust_remote_code=True)
+        self._len_seq = getattr(config, "len_seq", self._len_seq)
+        self._model = AutoModel.from_pretrained(self._model_path, trust_remote_code=True)
+        self._model.eval()
+        logger.info("Gluformer-tiny loaded from %s (len_seq=%d)", self._model_path, self._len_seq)
+
+    def predict(self, readings: list[tuple[datetime, float]]) -> tuple[list[float], list[float]]:
+        """Return (predictions[12], log_vars[12]) for next 60 min at 5-min intervals."""
+        import torch
+
+        if self._model is None:
+            self._load()
+
+        glucose_vals = [r[1] for r in readings]
+        timestamps = [r[0] for r in readings]
+
+        if len(glucose_vals) < self._len_seq:
+            pad_count = self._len_seq - len(glucose_vals)
+            first_ts = timestamps[0]
+            pad_ts = [first_ts - timedelta(minutes=5 * (pad_count - i)) for i in range(pad_count)]
+            timestamps = pad_ts + timestamps
+            glucose_vals = [glucose_vals[0]] * pad_count + glucose_vals
+        else:
+            glucose_vals = glucose_vals[-self._len_seq:]
+            timestamps = timestamps[-self._len_seq:]
+
+        with torch.no_grad():
+            pred, log_var = self._model(self.SUBJECT_ID, timestamps, glucose_vals)
+
+        return pred.tolist(), log_var.tolist()
