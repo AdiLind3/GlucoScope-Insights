@@ -50,3 +50,12 @@ GLUCOSE_TIGHT_HIGH: int = 140      # mg/dL upper bound for "tight" range
 
 # CGM sampling interval (Dexcom G6/G7, Tandem built-in CGM)
 CGM_INTERVAL_MIN: int = 5
+
+# Prediction engine
+PREDICTION_MIN_READINGS: int = 50
+PREDICTION_RIDGE_RF_LOOKBACK: int = 13
+PREDICTION_HORIZONS_MIN: list[int] = [15, 30, 60, 180]
+PREDICTION_HORIZONS_STEPS: dict[int, int] = {15: 3, 30: 6, 60: 12, 180: 36}
+PREDICTION_GLUFORMER_MODEL_ID: str = "njeffrie/Gluformer-tiny"
+PREDICTION_GLUFORMER_DEFAULT_LEN_SEQ: int = 48
+PREDICTION_CACHE_TTL: int = 30
