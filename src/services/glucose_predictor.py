@@ -2,7 +2,7 @@
 """Glucose prediction engine: Ridge+RF (Tier 1) + Gluformer-tiny (Tier 3) ensemble."""
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import numpy as np
@@ -30,12 +30,22 @@ class RidgeRFPredictor:
 
     def _extract_features(self, glucose_window: list[float], ts: datetime) -> np.ndarray:
         """Build a 10-element feature vector from the last 13+ CGM readings."""
+        from src.config.constants import PREDICTION_RIDGE_RF_LOOKBACK
+        if len(glucose_window) < 3:
+            raise ValueError(
+                f"glucose_window needs at least 3 readings, got {len(glucose_window)}"
+            )
+        if len(glucose_window) < PREDICTION_RIDGE_RF_LOOKBACK:
+            logger.warning(
+                "Short window (%d readings, need %d) — delta features will be degraded",
+                len(glucose_window), PREDICTION_RIDGE_RF_LOOKBACK,
+            )
         current = glucose_window[-1]
         delta_5 = glucose_window[-1] - glucose_window[-2]
         delta_15 = glucose_window[-1] - glucose_window[-4] if len(glucose_window) >= 4 else delta_5
         delta_30 = glucose_window[-1] - glucose_window[-7] if len(glucose_window) >= 7 else delta_15
         delta_60 = glucose_window[-1] - glucose_window[-13] if len(glucose_window) >= 13 else delta_30
-        acceleration = glucose_window[-1] - 2 * glucose_window[-2] + glucose_window[-3]
+        acceleration = (glucose_window[-1] - 2 * glucose_window[-2] + glucose_window[-3])
         hour_rad = ts.hour * 2 * np.pi / 24
         day_rad = ts.weekday() * 2 * np.pi / 7
         return np.array([

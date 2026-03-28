@@ -44,3 +44,18 @@ def test_ridge_rf_extract_features_delta_5min_correct():
     ts = datetime(2026, 1, 1, 12, 0)
     features = predictor._extract_features(glucose_window, ts)
     assert features[1] == pytest.approx(5.0)  # 115 - 110
+
+
+def test_ridge_rf_extract_features_acceleration_correct():
+    predictor = RidgeRFPredictor()
+    # glucose: ..., 100, 110, 115 -> acceleration = 115 - 2*110 + 100 = -5
+    glucose_window = [100.0] * 10 + [100.0, 110.0, 115.0]
+    ts = datetime(2026, 1, 1, 12, 0)
+    features = predictor._extract_features(glucose_window, ts)
+    assert features[5] == pytest.approx(-5.0)
+
+
+def test_ridge_rf_extract_features_raises_on_too_short_window():
+    predictor = RidgeRFPredictor()
+    with pytest.raises(ValueError):
+        predictor._extract_features([100.0, 110.0], datetime(2026, 1, 1, 12, 0))
