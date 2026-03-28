@@ -134,7 +134,8 @@ CREATE TABLE IF NOT EXISTS prediction_steps (
     target_time     TEXT NOT NULL,
     model           TEXT NOT NULL DEFAULT 'ensemble',
     predicted_mg_dl REAL NOT NULL,
-    UNIQUE(predicted_at, target_time, model)
+    model_version   TEXT NOT NULL DEFAULT 'base',
+    UNIQUE(predicted_at, target_time, model, model_version)
 );
 
 CREATE INDEX IF NOT EXISTS idx_prediction_steps_target ON prediction_steps (target_time);
@@ -154,6 +155,45 @@ def _add_column_if_missing(conn: sqlite3.Connection, table: str, column: str, co
             ) from exc
 
 
+def _migrate_prediction_steps_unique(conn: sqlite3.Connection) -> None:
+    """Recreate prediction_steps with model_version in the UNIQUE key if needed.
+
+    The old constraint was UNIQUE(predicted_at, target_time, model).
+    The new constraint is UNIQUE(predicted_at, target_time, model, model_version).
+    SQLite cannot ALTER a constraint, so we use rename-create-copy-drop.
+    """
+    index_info = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='prediction_steps'"
+        " AND name='sqlite_autoindex_prediction_steps_1'"
+    ).fetchone()
+    if index_info and "model_version" not in (index_info[0] or ""):
+        logger.info("Migration: rebuilding prediction_steps with updated UNIQUE constraint")
+        conn.executescript("""
+            ALTER TABLE prediction_steps RENAME TO _prediction_steps_old;
+
+            CREATE TABLE prediction_steps (
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                predicted_at    TEXT NOT NULL,
+                target_time     TEXT NOT NULL,
+                model           TEXT NOT NULL DEFAULT 'ensemble',
+                predicted_mg_dl REAL NOT NULL,
+                model_version   TEXT NOT NULL DEFAULT 'base',
+                UNIQUE(predicted_at, target_time, model, model_version)
+            );
+
+            INSERT OR IGNORE INTO prediction_steps
+                (id, predicted_at, target_time, model, predicted_mg_dl, model_version)
+            SELECT id, predicted_at, target_time, model, predicted_mg_dl, model_version
+            FROM _prediction_steps_old;
+
+            DROP TABLE _prediction_steps_old;
+
+            CREATE INDEX IF NOT EXISTS idx_prediction_steps_target
+                ON prediction_steps (target_time);
+        """)
+        logger.info("Migration: prediction_steps UNIQUE constraint updated")
+
+
 def init_db(db_path: Path = DEFAULT_DB_PATH) -> None:
     """Create all tables if they do not already exist."""
     logger.info("Initialising database at %s", db_path)
@@ -163,6 +203,10 @@ def init_db(db_path: Path = DEFAULT_DB_PATH) -> None:
         conn.executescript(_SCHEMA_SQL)
         _add_column_if_missing(conn, "bolus_events", "source", "TEXT NOT NULL DEFAULT 'unknown'")
         _add_column_if_missing(conn, "cgm_readings", "source", "TEXT")
+        _add_column_if_missing(
+            conn, "prediction_steps", "model_version", "TEXT NOT NULL DEFAULT 'base'"
+        )
+        _migrate_prediction_steps_unique(conn)
         # Normalize legacy +00:00 timestamps written by old TandemAdapter
         result = conn.execute(
             "UPDATE cgm_readings SET timestamp = REPLACE(timestamp, '+00:00', '') "
