@@ -59,3 +59,64 @@ def test_ridge_rf_extract_features_raises_on_too_short_window():
     predictor = RidgeRFPredictor()
     with pytest.raises(ValueError):
         predictor._extract_features([100.0, 110.0], datetime(2026, 1, 1, 12, 0))
+
+
+def test_ridge_rf_train_sets_trained_flag():
+    predictor = RidgeRFPredictor()
+    predictor.train(_make_readings(200))
+    assert predictor._is_trained is True
+
+
+def test_ridge_rf_train_creates_model_for_15min_horizon():
+    predictor = RidgeRFPredictor()
+    predictor.train(_make_readings(200))
+    assert 15 in predictor._models
+
+
+def test_ridge_rf_train_creates_model_for_180min_horizon():
+    predictor = RidgeRFPredictor()
+    predictor.train(_make_readings(250))
+    assert 180 in predictor._models
+
+
+def test_ridge_rf_predict_returns_p15():
+    predictor = RidgeRFPredictor()
+    readings = _make_readings(250)
+    predictor.train(readings)
+    result = predictor.predict(readings[-14:])
+    assert "p15" in result
+
+
+def test_ridge_rf_predict_returns_p30():
+    predictor = RidgeRFPredictor()
+    readings = _make_readings(250)
+    predictor.train(readings)
+    assert "p30" in predictor.predict(readings[-14:])
+
+
+def test_ridge_rf_predict_returns_p60():
+    predictor = RidgeRFPredictor()
+    readings = _make_readings(250)
+    predictor.train(readings)
+    assert "p60" in predictor.predict(readings[-14:])
+
+
+def test_ridge_rf_predict_returns_p180():
+    predictor = RidgeRFPredictor()
+    readings = _make_readings(250)
+    predictor.train(readings)
+    assert "p180" in predictor.predict(readings[-14:])
+
+
+def test_ridge_rf_predict_raises_when_not_trained():
+    predictor = RidgeRFPredictor()
+    with pytest.raises(RuntimeError, match="train"):
+        predictor.predict(_make_readings(14))
+
+
+def test_ridge_rf_p60_is_physiologically_plausible():
+    predictor = RidgeRFPredictor()
+    readings = _make_readings(250, base=120.0)
+    predictor.train(readings)
+    result = predictor.predict(readings[-14:])
+    assert 30.0 <= result["p60"] <= 500.0

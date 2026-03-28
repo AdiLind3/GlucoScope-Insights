@@ -53,3 +53,51 @@ class RidgeRFPredictor:
             np.sin(hour_rad), np.cos(hour_rad),
             np.sin(day_rad), np.cos(day_rad),
         ], dtype=np.float64)
+
+    def train(self, readings: list[tuple[datetime, float]]) -> None:
+        """Train four Ridge+RF models (one per prediction horizon) on all available data."""
+        from sklearn.ensemble import RandomForestRegressor
+        from sklearn.linear_model import Ridge
+        from src.config.constants import PREDICTION_HORIZONS_STEPS
+
+        X: dict[int, list[np.ndarray]] = {h: [] for h in PREDICTION_HORIZONS_STEPS}
+        y: dict[int, list[float]] = {h: [] for h in PREDICTION_HORIZONS_STEPS}
+        max_steps = max(PREDICTION_HORIZONS_STEPS.values())
+
+        for i in range(13, len(readings) - max_steps):
+            ts = readings[i][0]
+            window = [r[1] for r in readings[i - 12: i + 1]]
+            features = self._extract_features(window, ts)
+            for horizon, steps in PREDICTION_HORIZONS_STEPS.items():
+                if i + steps < len(readings):
+                    X[horizon].append(features)
+                    y[horizon].append(readings[i + steps][1])
+
+        for horizon in PREDICTION_HORIZONS_STEPS:
+            if not X[horizon]:
+                logger.warning("No training samples for %dmin horizon", horizon)
+                continue
+            x_arr = np.array(X[horizon])
+            y_arr = np.array(y[horizon])
+            ridge = Ridge(alpha=1.0)
+            rf = RandomForestRegressor(n_estimators=100, random_state=42, n_jobs=-1)
+            ridge.fit(x_arr, y_arr)
+            rf.fit(x_arr, y_arr)
+            self._models[horizon] = (ridge, rf)
+            logger.info("Trained %dmin models on %d samples", horizon, len(y_arr))
+
+        self._is_trained = True
+
+    def predict(self, readings: list[tuple[datetime, float]]) -> dict[str, float]:
+        """Return {p15, p30, p60, p180} predicted mg/dL values."""
+        if not self._is_trained:
+            raise RuntimeError("Call train() before predict()")
+        ts = readings[-1][0]
+        window = [r[1] for r in readings[-13:]]
+        features = self._extract_features(window, ts).reshape(1, -1)
+        result: dict[str, float] = {}
+        for horizon, (ridge, rf) in self._models.items():
+            ridge_pred = float(ridge.predict(features)[0])
+            rf_pred = float(rf.predict(features)[0])
+            result[f"p{horizon}"] = (ridge_pred + rf_pred) / 2.0
+        return result
