@@ -4,12 +4,81 @@ Update this file at the end of every session. One entry per session.
 
 ---
 
+## Session 11 - 2026-03-28
+
+**Phase**: Bug fixes — predictions route + Gluformer inference
+
+**What was done:**
+
+- Fixed `TypeError` in predictions route: `redis.set(..., ex=TTL)` -> `ttl=TTL` (wrong kwarg for `RedisClient.set`)
+- Downgraded `transformers` 5.4.0 -> 4.46.3 to match requirements.txt pin (5.x broke Gluformer remote code)
+- Fixed Gluformer `predict()` — model requires specific input format that was never correctly implemented:
+  - Pass 2D numpy arrays `(1, seq_len)` to skip the buggy `unsqueeze` branch in `forward`
+  - Timestamps must be **nanoseconds** since epoch (int64), not seconds — feeds the internal `datetime64[ns]` normaliser
+  - `subject_id` must be a Python `int`, not a tensor — so `torch.full((batch_size,), subject_id)` works
+  - `log_var` output shape is `(1,1,1)` (scalar per-sequence, not per-step) — broadcast to 12 values
+- Fixed `_ridge_only()`: was returning `steps_5min=[]`; now calls `_interpolate_steps()` generating 12 linearly-interpolated steps from p15/p30/p60 anchors — prediction overlay always has data in fallback mode
+- Updated tests to match new 2D array inputs and corrected output shapes
+- **Result: Gluformer is fully active and blending with Ridge+RF.** Both paths verified end-to-end. 563 tests pass.
+
+**How to use the predictions endpoint:**
+```
+GET /api/v1/predictions/next-hour
+```
+Returns: `p15`, `p30`, `p60`, `p180` (mg/dL), `lower_band`, `upper_band`, and `steps_5min` (12 x 5-min values).
+- When Gluformer loads: steps come from transformer inference; band reflects model disagreement + uncertainty
+- When Gluformer falls back (e.g. first cold start before model downloads): steps are interpolated from Ridge+RF; band is narrower
+- Redis TTL: 30s (defined in `TTL_PREDICTIONS`)
+
+**Files modified:**
+- `src/api/routes/predictions.py` (`ex=` -> `ttl=`)
+- `src/services/glucose_predictor.py` (2D inputs, ns timestamps, int subject_id, scalar log_var, `_interpolate_steps`)
+- `tests/unit/test_predictor_ensemble.py` (fallback steps test updated)
+- `tests/unit/test_predictor_gluformer.py` (input shape + timestamp unit assertions updated)
+
+**What to do next session:**
+- Phase 4 remaining: meal logging, Moondream2 carb estimation
+- Or Phase 5: Settings advisor (IC/ISF/basal autotune)
+
+---
+
 ## Phase Verification Status
 
 - **Phase 0: Data Discovery**: ✅ Verified (Session 1)
 - **Phase 1: Data Foundation**: ✅ Complete (Session 3)
 - **Phase 2: Analytics Engine**: ✅ Complete (Session 7)
 - **NS Migration Verification**: ✅ Complete (Session 8, 2026-03-21)
+- **Phase 3: ML Prediction Engine**: ✅ Complete (Session 10, 2026-03-28)
+
+---
+
+## Session 10 - 2026-03-28
+
+**Phase**: Phase 3 — ML Glucose Prediction Engine
+**Branch**: `feature/ml-prediction-engine` (merged to main)
+
+**What was done:**
+
+- Ridge+RF predictor: 10-feature vector (current BG, 4 deltas, acceleration, cyclical time), 4 separate models per horizon (15/30/60/180 min), Ridge + RandomForest averaged
+- GluformerPredictor: lazy HuggingFace load (`njeffrie/Gluformer-tiny`), thread-safe double-checked locking, sequence padding/truncation, returns 12 x 5-min step predictions with log-variance uncertainty
+- EnsemblePredictor: blends both models, confidence band = `max(disagreement, gluformer_std) * 1.96`, graceful fallback to Ridge+RF if Gluformer fails
+- FastAPI route `GET /api/v1/predictions/next-hour` with 30s Redis cache and 503/404 guards
+- App lifespan: trains predictor on startup from full CGM history (>= 50 readings required)
+- Frontend: `usePredictions` hook (30s refetch), `NextHourPrediction` types, `LivePage` wired to pass `predictionData` to `GlucoseTrace` — dashed violet prediction line now data-driven
+- 563 backend tests passing; TypeScript clean
+
+**Files created/modified:**
+- `src/services/glucose_predictor.py` (new — RidgeRFPredictor, GluformerPredictor, EnsemblePredictor, PredictionResult)
+- `src/api/routes/predictions.py` (new)
+- `src/api/main.py` (modified — predictor lifespan init + router)
+- `src/config/constants.py` (modified — 7 prediction constants)
+- `src/database/connection.py` (modified — predictions table + index)
+- `tests/unit/test_predictor_ridge_rf.py`, `test_predictor_gluformer.py`, `test_predictor_ensemble.py`, `test_predictions_routes.py` (new)
+- `frontend/src/types/predictions.ts`, `hooks/usePredictions.ts`, `pages/LivePage.tsx` (new/modified)
+
+**Next session:**
+- Phase 5: Settings advisor (IC/ISF/basal autotune methodology)
+- Or: Phase 4 remaining — meal logging, Moondream2 carb estimation
 
 ---
 
