@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-import json
+import httpx
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -18,6 +18,7 @@ def _make_http(carbs_value: float = 28.0) -> MagicMock:
     food = {"foodNutrients": [nutrient]}
     response = MagicMock()
     response.json.return_value = {"foods": [food]}
+    response.raise_for_status = MagicMock()
     http = MagicMock()
     http.get = AsyncMock(return_value=response)
     return http
@@ -60,7 +61,7 @@ async def test_no_api_key_uses_hardcoded_fallback() -> None:
     redis = _make_redis()
     http = _make_http()
     result = await lookup_carbs_per_100g("rice", redis, api_key=None, http_client=http)
-    assert result > 0.0
+    assert result == 28.7
 
 
 @pytest.mark.asyncio
@@ -84,7 +85,7 @@ async def test_uppercase_input_matches_lowercase_fallback() -> None:
     redis = _make_redis()
     http = _make_http()
     result = await lookup_carbs_per_100g("RICE", redis, api_key=None, http_client=http)
-    assert result > 0.0
+    assert result == 28.7
 
 
 @pytest.mark.asyncio
@@ -92,6 +93,7 @@ async def test_missing_nutrient_1005_returns_zero() -> None:
     redis = _make_redis()
     response = MagicMock()
     response.json.return_value = {"foods": [{"foodNutrients": [{"nutrientId": 9999, "value": 100}]}]}
+    response.raise_for_status = MagicMock()
     http = MagicMock()
     http.get = AsyncMock(return_value=response)
     result = await lookup_carbs_per_100g("mystery", redis, api_key="key", http_client=http)
@@ -103,7 +105,17 @@ async def test_empty_foods_list_returns_zero() -> None:
     redis = _make_redis()
     response = MagicMock()
     response.json.return_value = {"foods": []}
+    response.raise_for_status = MagicMock()
     http = MagicMock()
     http.get = AsyncMock(return_value=response)
     result = await lookup_carbs_per_100g("nothing", redis, api_key="key", http_client=http)
+    assert result == 0.0
+
+
+@pytest.mark.asyncio
+async def test_api_network_error_returns_zero() -> None:
+    redis = _make_redis()
+    http = MagicMock()
+    http.get = AsyncMock(side_effect=httpx.ConnectError("timeout"))
+    result = await lookup_carbs_per_100g("rice", redis, api_key="key", http_client=http)
     assert result == 0.0
