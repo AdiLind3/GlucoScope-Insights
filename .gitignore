@@ -48,6 +48,9 @@ data/*
 
 # ML Models (large files - use Azure Blob or git-lfs if needed)
 models/
+
+# Training data exports (personal health data - never commit)
+exports/
 *.pkl
 *.pt
 *.pth
@@ -92,7 +95,7 @@ local.settings.json
 
 # Jupyter
 .ipynb_checkpoints/
-*.ipynb
+# *.ipynb
 
 # Coverage reports
 coverage.xml
