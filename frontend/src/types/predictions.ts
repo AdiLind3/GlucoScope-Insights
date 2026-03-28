@@ -12,6 +12,35 @@ export interface PastPredictionPoint {
   gluformer?: number
 }
 
+export interface ClarkeZones {
+  A: number
+  B: number
+  C: number
+  D: number
+  E: number
+}
+
+export interface HorizonMetrics {
+  rmse: number
+  mae: number
+  mard: number
+  clarke: ClarkeZones
+  n: number
+}
+
+export interface ModelAccuracy {
+  h15?: HorizonMetrics
+  h30?: HorizonMetrics
+  h60?: HorizonMetrics
+}
+
+export interface AccuracyResult {
+  evaluated_at: string
+  hours_window: number
+  overall: Record<string, ModelAccuracy>
+  by_version: Record<string, Record<string, ModelAccuracy>>
+}
+
 export interface NextHourPrediction {
   predicted_at: string
   p15_mg_dl: number
