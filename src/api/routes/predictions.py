@@ -62,7 +62,7 @@ async def get_next_hour_predictions(request: Request) -> JSONResponse:
         ],
     }
 
-    await redis.set(cache_key, json.dumps(payload), ex=TTL_PREDICTIONS)
+    await redis.set(cache_key, json.dumps(payload), ttl=TTL_PREDICTIONS)
     logger.info(
         "Prediction: p15=%.1f p60=%.1f band=[%.1f, %.1f]",
         result.p15, result.p60, result.lower_band, result.upper_band,

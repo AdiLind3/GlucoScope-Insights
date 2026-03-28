@@ -158,10 +158,17 @@ class GluformerPredictor:
             glucose_vals = glucose_vals[-self._len_seq:]
             timestamps = timestamps[-self._len_seq:]
 
+        # Model expects 2D inputs (batch_size=1, seq_len) to skip the buggy unsqueeze branch.
+        # Timestamps must be nanoseconds since epoch (int64) for the internal datetime normaliser.
+        glucose_2d = np.array(glucose_vals, dtype=np.float32).reshape(1, -1)
+        ts_ns = np.array([int(t.timestamp() * 1e9) for t in timestamps], dtype=np.int64).reshape(1, -1)
         with torch.no_grad():
-            pred, log_var = self._model(self.SUBJECT_ID, timestamps, glucose_vals)
+            pred, log_var = self._model(self.SUBJECT_ID, ts_ns, glucose_2d)
 
-        return pred.tolist(), log_var.tolist()
+        # pred: (1, 12, 1) -> [12 floats]; log_var: (1, 1, 1) -> scalar broadcast to 12
+        preds_list = pred.squeeze().tolist()
+        lv_scalar = log_var.squeeze().item()
+        return preds_list, [lv_scalar] * len(preds_list)
 
 
 class EnsemblePredictor:
@@ -224,5 +231,20 @@ class EnsemblePredictor:
             p60=ridge["p60"], p180=ridge["p180"],
             lower_band=current_bg - half_band,
             upper_band=current_bg + half_band,
-            steps_5min=[],
+            steps_5min=_interpolate_steps(current_bg, ridge["p15"], ridge["p30"], ridge["p60"]),
         )
+
+
+def _interpolate_steps(start: float, p15: float, p30: float, p60: float) -> list[float]:
+    """Generate 12 x 5-min steps by linear interpolation between horizon anchors."""
+    anchors = [(0, start), (3, p15), (6, p30), (12, p60)]
+    steps: list[float] = []
+    for step in range(1, 13):
+        for j in range(len(anchors) - 1):
+            t0, v0 = anchors[j]
+            t1, v1 = anchors[j + 1]
+            if t0 < step <= t1:
+                t = (step - t0) / (t1 - t0)
+                steps.append(v0 + (v1 - v0) * t)
+                break
+    return steps
