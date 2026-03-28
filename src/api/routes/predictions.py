@@ -12,35 +12,39 @@ from slowapi import Limiter
 from slowapi.util import get_remote_address
 
 from src.config.constants import TTL_PREDICTIONS
+from src.services.evaluator import PredictionEvaluator
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 limiter = Limiter(key_func=get_remote_address)
 
 _MAX_HISTORY_HOURS = 168  # 7 days of stored accuracy
+_MAX_ACCURACY_HOURS = 720  # 30 days for accuracy comparison
 
 
 async def _persist_steps(
     db_path: str,
     predicted_at: datetime,
     steps_by_model: dict[str, list[float]],
+    model_version: str = "base",
 ) -> None:
     """Save prediction steps to prediction_steps table (fire-and-forget)."""
-    rows: list[tuple[str, str, str, float]] = []
+    rows: list[tuple[str, str, str, float, str]] = []
     predicted_at_str = predicted_at.isoformat()
     for model, steps in steps_by_model.items():
         for i, mg_dl in enumerate(steps):
             target_ts = (predicted_at + timedelta(minutes=(i + 1) * 5)).isoformat()
-            rows.append((predicted_at_str, target_ts, model, mg_dl))
+            rows.append((predicted_at_str, target_ts, model, mg_dl, model_version))
     try:
         async with aiosqlite.connect(db_path) as conn:
             await conn.executemany(
                 "INSERT OR IGNORE INTO prediction_steps "
-                "(predicted_at, target_time, model, predicted_mg_dl) VALUES (?, ?, ?, ?)",
+                "(predicted_at, target_time, model, predicted_mg_dl, model_version) "
+                "VALUES (?, ?, ?, ?, ?)",
                 rows,
             )
             await conn.commit()
-        logger.debug("Persisted %d prediction step rows", len(rows))
+        logger.debug("Persisted %d prediction step rows (version=%s)", len(rows), model_version)
     except Exception:
         logger.warning("Failed to persist prediction steps", exc_info=True)
 
@@ -109,7 +113,8 @@ async def get_next_hour_predictions(request: Request) -> JSONResponse:
         steps_by_model["ridge_rf"] = result.ridge_rf_steps
     if result.gluformer_steps:
         steps_by_model["gluformer"] = result.gluformer_steps
-    asyncio.create_task(_persist_steps(str(db_path), last_ts, steps_by_model))
+    model_version = getattr(predictor, "model_version", "base")
+    asyncio.create_task(_persist_steps(str(db_path), last_ts, steps_by_model, model_version))
 
     return JSONResponse(payload)
 
@@ -160,3 +165,37 @@ async def get_past_predictions(request: Request, hours: int = 3) -> JSONResponse
     await redis.set(cache_key, json.dumps(result), ttl=30)
     logger.debug("Past predictions: %d target-time buckets for %dh window", len(result), hours)
     return JSONResponse(result)
+
+
+@router.get("/accuracy")
+@limiter.limit("20/minute")
+async def get_prediction_accuracy(request: Request, hours: int = 168) -> JSONResponse:
+    """Return RMSE, MAE, MARD and Clarke Error Grid per model per horizon.
+
+    Includes a by_version breakdown to compare base vs fine-tuned model accuracy.
+    """
+    if not (1 <= hours <= _MAX_ACCURACY_HOURS):
+        raise HTTPException(
+            status_code=422,
+            detail=f"hours must be between 1 and {_MAX_ACCURACY_HOURS}",
+        )
+
+    redis = request.app.state.redis
+    cache_key = f"predictions:accuracy:{hours}h"
+    cached = await redis.get(cache_key)
+    if cached:
+        return JSONResponse(json.loads(cached))
+
+    db_path = request.app.state.db_path
+    evaluator = PredictionEvaluator(db_path)
+    payload = await asyncio.to_thread(evaluator.evaluate_by_version, hours)
+    payload["evaluated_at"] = datetime.now(timezone.utc).isoformat() + "Z"
+    payload["hours_window"] = hours
+
+    await redis.set(cache_key, json.dumps(payload), ttl=300)
+    logger.debug(
+        "Accuracy evaluated: %d models in overall, %d versions in by_version",
+        len(payload.get("overall", {})),
+        len(payload.get("by_version", {})),
+    )
+    return JSONResponse(payload)

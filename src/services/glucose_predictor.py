@@ -4,10 +4,13 @@ import logging
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import torch
+
+from src.config.settings import get_sync_settings
 
 logger = logging.getLogger(__name__)
 
@@ -129,13 +132,15 @@ class GluformerPredictor:
         self._lock = threading.Lock()
 
     def _load(self) -> None:
-        """Lazy-load model from HuggingFace (or local fine-tuned path)."""
+        """Lazy-load Gluformer model from local checkpoint or HuggingFace."""
         from transformers import AutoConfig, AutoModel
+        source = "local checkpoint" if Path(self._model_path).exists() else "HuggingFace"
+        logger.info("Loading Gluformer from %s: %s", source, self._model_path)
         config = AutoConfig.from_pretrained(self._model_path, trust_remote_code=True)
         self._len_seq = getattr(config, "len_seq", self._len_seq)
         self._model = AutoModel.from_pretrained(self._model_path, trust_remote_code=True)
         self._model.eval()
-        logger.info("Gluformer-tiny loaded from %s (len_seq=%d)", self._model_path, self._len_seq)
+        logger.info("Gluformer loaded (len_seq=%d)", self._len_seq)
 
     def predict(self, readings: list[tuple[datetime, float]]) -> tuple[list[float], list[float]]:
         """Return (predictions[12], log_vars[12]) for next 60 min at 5-min intervals."""
@@ -178,7 +183,27 @@ class EnsemblePredictor:
 
     def __init__(self, gluformer_path: str | None = None) -> None:
         self._ridge_rf = RidgeRFPredictor()
-        self._gluformer: Any = GluformerPredictor(model_path=gluformer_path)
+
+        # Resolve model path: explicit arg > settings env var > HuggingFace default
+        resolved_path = gluformer_path
+        if resolved_path is None:
+            cfg_path = get_sync_settings().gluformer_local_path
+            if cfg_path and Path(cfg_path).exists():
+                resolved_path = cfg_path
+                logger.info("Fine-tuned Gluformer checkpoint found at %s", resolved_path)
+            elif cfg_path:
+                logger.warning(
+                    "GLUFORMER_LOCAL_PATH set but path does not exist: %s — using HuggingFace",
+                    cfg_path,
+                )
+
+        self._model_version: str = "finetuned-v1" if resolved_path else "base"
+        self._gluformer: Any = GluformerPredictor(model_path=resolved_path)
+
+    @property
+    def model_version(self) -> str:
+        """Return 'finetuned-v1' if a local checkpoint is loaded, else 'base'."""
+        return self._model_version
 
     def train(self, readings: list[tuple[datetime, float]]) -> None:
         self._ridge_rf.train(readings)
