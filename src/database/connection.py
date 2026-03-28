@@ -116,6 +116,17 @@ CREATE TABLE IF NOT EXISTS daily_data_audit (
     status          TEXT    NOT NULL DEFAULT 'ok',
     last_updated_at TEXT    NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS predictions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    predicted_at TEXT NOT NULL,
+    horizon_min INTEGER NOT NULL,
+    predicted_mg_dl REAL NOT NULL,
+    lower_band_mg_dl REAL NOT NULL,
+    upper_band_mg_dl REAL NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_predictions_predicted_at ON predictions (predicted_at);
 """
 
 

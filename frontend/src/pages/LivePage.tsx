@@ -3,6 +3,7 @@ import { useGlucoseHistory } from '@/hooks/useGlucoseHistory'
 import { useLiveStatus } from '@/hooks/useLiveStatus'
 import { useIOBCurve } from '@/hooks/useIOBCurve'
 import { useCurrentGlucose } from '@/hooks/useCurrentGlucose'
+import { usePredictions } from '@/hooks/usePredictions'
 import { useSyncStatus } from '@/hooks/useSyncStatus'
 import AmbientGlow from '@/features/live/AmbientGlow'
 import GlucoseHero from '@/features/live/GlucoseHero'
@@ -19,6 +20,14 @@ export default function LivePage() {
   const { data: iobCurve = [] } = useIOBCurve()
   const { data: syncStatus } = useSyncStatus()
   const { data: history = [] } = useGlucoseHistory(traceHours, { staleTime: 5_000, refetchInterval: 30_000 })
+  const { data: predictions } = usePredictions()
+
+  const predictionData = predictions?.steps_5min?.map((step) => ({
+    timestamp: new Date(
+      new Date(predictions.predicted_at).getTime() + step.minutes_ahead * 60_000,
+    ).toISOString(),
+    glucose_mg_dl: step.mg_dl,
+  })) ?? []
 
   return (
     <div className="relative min-h-screen">
@@ -56,6 +65,7 @@ export default function LivePage() {
         <TracePicker value={traceHours} onChange={setTraceHours} />
         <GlucoseTrace
           data={history}
+          predictionData={predictionData}
           iobCurve={iobCurve}
           cobGrams={live?.cob_grams ?? 0}
           height={160}

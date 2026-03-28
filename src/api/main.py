@@ -4,11 +4,15 @@
 Lifespan: initialises Redis and SyncScheduler on startup, tears them down on shutdown.
 Middleware: CORS, request logging, slowapi rate limiting.
 """
+import asyncio
 import logging
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import AsyncGenerator
+
+import aiosqlite
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,11 +25,14 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from src.api.routes.glucose import router as glucose_router
 from src.api.routes.live import router as live_router
 from src.api.routes.metrics import router as metrics_router
+from src.api.routes.predictions import router as predictions_router
 from src.api.routes.reconcile import router as reconcile_router
 from src.api.routes.sync import router as sync_router
 from src.cache.redis_client import RedisClient, get_redis_client
+from src.config.constants import PREDICTION_MIN_READINGS
 from src.config.settings import get_sync_settings
 from src.database.connection import get_connection, init_db
+from src.services.glucose_predictor import EnsemblePredictor
 from src.services.adapters.nightscout_adapter import NightscoutAdapter
 from src.services.adapters.tandem_adapter import TandemAdapter
 from src.services.sync_scheduler import SyncScheduler
@@ -95,6 +102,25 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
     await scheduler.start()
     app.state.scheduler = scheduler
 
+    predictor = EnsemblePredictor()
+    try:
+        async with aiosqlite.connect(db_path) as pred_conn:
+            async with pred_conn.execute(
+                "SELECT timestamp, glucose_mg_dl FROM cgm_readings ORDER BY timestamp"
+            ) as cur:
+                rows = await cur.fetchall()
+        readings = [(datetime.fromisoformat(r[0]), float(r[1])) for r in rows]
+        if len(readings) >= PREDICTION_MIN_READINGS:
+            await asyncio.to_thread(predictor.train, readings)
+            logger.info("Predictor trained on %d CGM readings", len(readings))
+        else:
+            logger.warning(
+                "Insufficient readings for training (%d < %d)", len(readings), PREDICTION_MIN_READINGS
+            )
+    except Exception as exc:
+        logger.error("Predictor training failed: %s", exc)
+    app.state.predictor = predictor
+
     logger.info("GlucoVision startup complete — db=%s, redis=%s", db_path, settings.redis_url)
     yield
 
@@ -153,6 +179,7 @@ app.include_router(glucose_router)
 app.include_router(metrics_router)
 app.include_router(live_router)
 app.include_router(reconcile_router)
+app.include_router(predictions_router, prefix="/api/v1/predictions", tags=["predictions"])
 
 
 # ---------------------------------------------------------------------------
