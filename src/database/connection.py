@@ -139,6 +139,17 @@ CREATE TABLE IF NOT EXISTS prediction_steps (
 );
 
 CREATE INDEX IF NOT EXISTS idx_prediction_steps_target ON prediction_steps (target_time);
+
+CREATE TABLE IF NOT EXISTS meal_logs (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    logged_at   TEXT    NOT NULL,
+    total_carbs_g REAL  NOT NULL,
+    source      TEXT    NOT NULL,
+    confidence  TEXT,
+    foods_json  TEXT    NOT NULL,
+    photo_data  TEXT,
+    notes       TEXT
+);
 """
 
 
@@ -194,8 +205,9 @@ def _migrate_prediction_steps_unique(conn: sqlite3.Connection) -> None:
         logger.info("Migration: prediction_steps UNIQUE constraint updated")
 
 
-def init_db(db_path: Path = DEFAULT_DB_PATH) -> None:
+def init_db(db_path: str | Path = DEFAULT_DB_PATH) -> None:
     """Create all tables if they do not already exist."""
+    db_path = Path(db_path)
     logger.info("Initialising database at %s", db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(db_path) as conn:
