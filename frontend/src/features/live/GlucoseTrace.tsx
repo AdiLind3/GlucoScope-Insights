@@ -250,9 +250,9 @@ export default function GlucoseTrace({
           <ReferenceArea y1={54}  y2={70}  fill="#DC2626" fillOpacity={0.07} />
           <ReferenceArea          y2={54}  fill="#991B1B" fillOpacity={0.11} />
 
-          {/* Target threshold lines */}
-          <ReferenceLine y={180} stroke="#F59E0B" strokeOpacity={0.25} strokeDasharray="4 4" />
-          <ReferenceLine y={70}  stroke="#DC2626" strokeOpacity={0.25} strokeDasharray="4 4" />
+          {/* Target threshold lines — kept faint so prediction lines dominate visually */}
+          <ReferenceLine y={180} stroke="#F59E0B" strokeOpacity={0.15} strokeDasharray="3 6" />
+          <ReferenceLine y={70}  stroke="#DC2626" strokeOpacity={0.15} strokeDasharray="3 6" />
 
           {/* "Now" divider — separates history from predictions */}
           {(predictionData.length > 0 || ridgeRFData.length > 0 || gluformerData.length > 0) && chartData[lastActualIndex] && (
@@ -309,9 +309,9 @@ export default function GlucoseTrace({
             type="monotone"
             dataKey="ridgeRF"
             stroke="#3B82F6"
-            strokeWidth={1.5}
-            strokeDasharray="4 3"
-            strokeOpacity={0.7}
+            strokeWidth={2}
+            strokeDasharray="5 3"
+            strokeOpacity={0.75}
             dot={false}
             activeDot={{ r: 4, fill: '#3B82F6', stroke: '#0A0A0F', strokeWidth: 2 }}
             connectNulls={false}
@@ -322,22 +322,22 @@ export default function GlucoseTrace({
             type="monotone"
             dataKey="gluformer"
             stroke="#F59E0B"
-            strokeWidth={1.5}
-            strokeDasharray="4 3"
-            strokeOpacity={0.7}
+            strokeWidth={2}
+            strokeDasharray="5 3"
+            strokeOpacity={0.75}
             dot={false}
             activeDot={{ r: 4, fill: '#F59E0B', stroke: '#0A0A0F', strokeWidth: 2 }}
             connectNulls={false}
           />
 
-          {/* Past accuracy lines — faint dotted, history portion only */}
+          {/* Past accuracy lines — history portion only */}
           <Line
             type="monotone"
             dataKey="pastEnsemble"
             stroke="#8B5CF6"
-            strokeWidth={1}
-            strokeDasharray="2 4"
-            strokeOpacity={0.45}
+            strokeWidth={1.5}
+            strokeDasharray="6 2"
+            strokeOpacity={0.35}
             dot={false}
             activeDot={false}
             connectNulls={false}
@@ -346,9 +346,9 @@ export default function GlucoseTrace({
             type="monotone"
             dataKey="pastRidgeRF"
             stroke="#3B82F6"
-            strokeWidth={1}
-            strokeDasharray="2 4"
-            strokeOpacity={0.45}
+            strokeWidth={1.5}
+            strokeDasharray="6 2"
+            strokeOpacity={0.35}
             dot={false}
             activeDot={false}
             connectNulls={false}
@@ -357,9 +357,9 @@ export default function GlucoseTrace({
             type="monotone"
             dataKey="pastGluformer"
             stroke="#F59E0B"
-            strokeWidth={1}
-            strokeDasharray="2 4"
-            strokeOpacity={0.45}
+            strokeWidth={1.5}
+            strokeDasharray="6 2"
+            strokeOpacity={0.35}
             dot={false}
             activeDot={false}
             connectNulls={false}

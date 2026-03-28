@@ -43,9 +43,17 @@ export default function LivePage() {
   const gluformerData = stepsToReadings(predictions?.predicted_at ?? '', predictions?.gluformer_steps)
   const hasGluformer = gluformerData.length > 0
 
-  const predictionData  = modelView === 'ridge_rf'  ? [] : modelView === 'gluformer' ? [] : ensembleData
-  const ridgeRFVisible  = modelView === 'ridge_rf'  || modelView === 'compare' ? ridgeRFData : []
+  const predictionData   = modelView === 'ridge_rf'  ? [] : modelView === 'gluformer' ? [] : ensembleData
+  const ridgeRFVisible   = modelView === 'ridge_rf'  || modelView === 'compare' ? ridgeRFData   : []
   const gluformerVisible = modelView === 'gluformer' || modelView === 'compare' ? gluformerData : []
+
+  // Past accuracy lines respect the same model selection as future predictions.
+  const filteredPast = pastPredictions.map((pt) => ({
+    target_time: pt.target_time,
+    ensemble:   modelView === 'ensemble' || modelView === 'compare' ? pt.ensemble   : undefined,
+    ridge_rf:   modelView === 'ridge_rf' || modelView === 'compare' ? pt.ridge_rf   : undefined,
+    gluformer:  modelView === 'gluformer'|| modelView === 'compare' ? pt.gluformer  : undefined,
+  }))
 
   return (
     <div className="relative min-h-screen">
@@ -89,7 +97,7 @@ export default function LivePage() {
           predictionData={predictionData}
           ridgeRFData={ridgeRFVisible}
           gluformerData={gluformerVisible}
-          pastPredictions={pastPredictions}
+          pastPredictions={filteredPast}
           iobCurve={iobCurve}
           cobGrams={live?.cob_grams ?? 0}
           height={160}
