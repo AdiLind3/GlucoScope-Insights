@@ -75,7 +75,7 @@ def test_ridge_rf_train_creates_model_for_15min_horizon():
 
 def test_ridge_rf_train_creates_model_for_180min_horizon():
     predictor = RidgeRFPredictor()
-    predictor.train(_make_readings(250))
+    predictor.train(_make_readings(200))
     assert 180 in predictor._models
 
 
@@ -120,3 +120,17 @@ def test_ridge_rf_p60_is_physiologically_plausible():
     predictor.train(readings)
     result = predictor.predict(readings[-14:])
     assert 30.0 <= result["p60"] <= 500.0
+
+
+def test_ridge_rf_train_raises_on_insufficient_data():
+    predictor = RidgeRFPredictor()
+    with pytest.raises(ValueError, match="readings"):
+        predictor.train(_make_readings(10))
+
+
+def test_ridge_rf_predict_raises_on_short_input():
+    predictor = RidgeRFPredictor()
+    readings = _make_readings(250)
+    predictor.train(readings)
+    with pytest.raises(ValueError, match="readings"):
+        predictor.predict(readings[:5])

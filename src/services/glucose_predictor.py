@@ -58,7 +58,12 @@ class RidgeRFPredictor:
         """Train four Ridge+RF models (one per prediction horizon) on all available data."""
         from sklearn.ensemble import RandomForestRegressor
         from sklearn.linear_model import Ridge
-        from src.config.constants import PREDICTION_HORIZONS_STEPS
+        from src.config.constants import PREDICTION_HORIZONS_STEPS, PREDICTION_MIN_READINGS
+
+        if len(readings) < PREDICTION_MIN_READINGS:
+            raise ValueError(
+                f"train() requires at least {PREDICTION_MIN_READINGS} readings, got {len(readings)}"
+            )
 
         X: dict[int, list[np.ndarray]] = {h: [] for h in PREDICTION_HORIZONS_STEPS}
         y: dict[int, list[float]] = {h: [] for h in PREDICTION_HORIZONS_STEPS}
@@ -69,9 +74,8 @@ class RidgeRFPredictor:
             window = [r[1] for r in readings[i - 12: i + 1]]
             features = self._extract_features(window, ts)
             for horizon, steps in PREDICTION_HORIZONS_STEPS.items():
-                if i + steps < len(readings):
-                    X[horizon].append(features)
-                    y[horizon].append(readings[i + steps][1])
+                X[horizon].append(features)
+                y[horizon].append(readings[i + steps][1])
 
         for horizon in PREDICTION_HORIZONS_STEPS:
             if not X[horizon]:
@@ -90,8 +94,13 @@ class RidgeRFPredictor:
 
     def predict(self, readings: list[tuple[datetime, float]]) -> dict[str, float]:
         """Return {p15, p30, p60, p180} predicted mg/dL values."""
+        from src.config.constants import PREDICTION_RIDGE_RF_LOOKBACK
         if not self._is_trained:
             raise RuntimeError("Call train() before predict()")
+        if len(readings) < PREDICTION_RIDGE_RF_LOOKBACK:
+            raise ValueError(
+                f"predict() requires at least {PREDICTION_RIDGE_RF_LOOKBACK} readings, got {len(readings)}"
+            )
         ts = readings[-1][0]
         window = [r[1] for r in readings[-13:]]
         features = self._extract_features(window, ts).reshape(1, -1)
