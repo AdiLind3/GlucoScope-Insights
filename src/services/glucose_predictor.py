@@ -182,7 +182,7 @@ class EnsemblePredictor:
             gluformer_preds, log_var = self._gluformer.predict(readings)
             return self._blend(ridge_preds, gluformer_preds, log_var, readings[-1][1])
         except Exception as exc:
-            logger.warning("Gluformer fallback (Ridge+RF only): %s", exc)
+            logger.warning("Gluformer fallback (Ridge+RF only): %s: %s", type(exc).__name__, exc)
             return self._ridge_only(ridge_preds, readings[-1][1])
 
     def _blend(
@@ -193,9 +193,11 @@ class EnsemblePredictor:
         current_bg: float,
     ) -> PredictionResult:
         """Average both models per horizon; derive confidence from disagreement + uncertainty."""
+        if len(gluformer) < 12:
+            raise ValueError(f"Gluformer output must have 12 steps, got {len(gluformer)}")
         g15 = float(np.mean(gluformer[:3]))
-        g30 = gluformer[5]
-        g60 = gluformer[11]
+        g30 = float(gluformer[5])
+        g60 = float(gluformer[11])
 
         p15 = (ridge["p15"] + g15) / 2.0
         p30 = (ridge["p30"] + g30) / 2.0
