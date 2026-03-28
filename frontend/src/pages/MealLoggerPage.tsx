@@ -1,10 +1,51 @@
 import { useState } from 'react'
 import CameraCapture from '@/features/meals/CameraCapture'
-import CarbEditor, { type FoodItem } from '@/features/meals/CarbEditor'
+import CarbEditor from '@/features/meals/CarbEditor'
+import { useMealEstimation } from '@/hooks/useMealEstimation'
+import type { FoodItem, MealLogIn } from '@/types/meals'
+import apiClient from '@/api/client'
+
+function AnalysisSkeleton() {
+  return (
+    <div className="space-y-2 mt-2">
+      {[1, 2, 3].map((i) => (
+        <div key={i} className="h-10 rounded-xl bg-surface-card border border-surface-border animate-pulse" />
+      ))}
+    </div>
+  )
+}
 
 export default function MealLoggerPage() {
   const [photo, setPhoto] = useState<string | null>(null)
   const [foods, setFoods] = useState<FoodItem[]>([])
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const { analyze, isAnalyzing, error: analysisError, tierUsed } = useMealEstimation()
+
+  async function handleCapture(dataUrl: string) {
+    setPhoto(dataUrl)
+    setSaved(false)
+    const detected = await analyze(dataUrl)
+    setFoods(detected)
+  }
+
+  async function handleLogMeal() {
+    if (foods.length === 0) return
+    setSaving(true)
+    try {
+      const payload: MealLogIn = {
+        total_carbs_g: Math.round(foods.reduce((s, f) => s + f.carbs, 0) * 10) / 10,
+        foods,
+        photo_data: photo ?? undefined,
+      }
+      await apiClient.post('/meals/', payload)
+      setSaved(true)
+      setPhoto(null)
+      setFoods([])
+    } finally {
+      setSaving(false)
+    }
+  }
 
   return (
     <div className="min-h-screen">
@@ -15,29 +56,57 @@ export default function MealLoggerPage() {
       </div>
 
       <div className="px-4 space-y-4">
+        {saved && (
+          <div className="rounded-xl bg-emerald-950/30 border border-emerald-900/30 px-3 py-2 text-[10px] text-emerald-400">
+            Meal logged.
+          </div>
+        )}
+
         {photo ? (
           <div className="relative">
             <img src={photo} alt="Meal capture" className="w-full rounded-2xl" />
             <button
-              onClick={() => setPhoto(null)}
+              onClick={() => { setPhoto(null); setFoods([]) }}
               className="absolute top-2 right-2 bg-black/60 rounded-full px-2 py-1 text-[10px] text-white"
             >
               Retake
             </button>
-            <div className="mt-2 rounded-xl bg-amber-950/30 border border-amber-900/30 px-3 py-2 text-[10px] text-amber-400">
-              AI carb estimation coming in Phase 4. Add items manually below.
-            </div>
+            {tierUsed && !isAnalyzing && (
+              <div className="mt-1 text-[9px] text-gray-600 text-right">
+                via {tierUsed}
+              </div>
+            )}
           </div>
         ) : (
-          <CameraCapture onCapture={setPhoto} />
+          <CameraCapture onCapture={handleCapture} />
         )}
 
-        <div>
-          <div className="text-[10px] font-bold tracking-widest text-gray-500 uppercase mb-3">
-            Carbs
+        {isAnalyzing && <AnalysisSkeleton />}
+
+        {analysisError && (
+          <div className="rounded-xl bg-red-950/20 border border-red-900/40 px-3 py-2 text-[10px] text-red-400">
+            Analysis failed: {analysisError}. Add items manually below.
           </div>
-          <CarbEditor items={foods} onChange={setFoods} />
-        </div>
+        )}
+
+        {!isAnalyzing && (
+          <div>
+            <div className="text-[10px] font-bold tracking-widest text-gray-500 uppercase mb-3">
+              Carbs
+            </div>
+            <CarbEditor items={foods} onChange={setFoods} />
+          </div>
+        )}
+
+        {foods.length > 0 && !isAnalyzing && (
+          <button
+            onClick={handleLogMeal}
+            disabled={saving}
+            className="w-full py-3 rounded-2xl bg-emerald-600 text-white text-sm font-semibold disabled:opacity-50"
+          >
+            {saving ? 'Saving...' : 'Log Meal'}
+          </button>
+        )}
       </div>
     </div>
   )
