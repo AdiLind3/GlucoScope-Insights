@@ -4,23 +4,31 @@ import {
 } from 'recharts'
 import type { GlucoseReading } from '@/types/glucose'
 import type { IOBPoint } from '@/types/live'
+import type { PastPredictionPoint } from '@/types/predictions'
 import { format, parseISO } from 'date-fns'
 
 // Internal chart point — merges actual readings + future predictions onto one timeline.
-// predicted is null for all history points; actual is null for all prediction points.
-// When prediction feature lands, populate predictionData and the dashed line appears
-// automatically — no chart restructuring needed.
+// actual is null for all prediction points; prediction fields are null for history points.
+// pastEnsemble/pastRidgeRF/pastGluformer hold stored past predictions (accuracy view).
 interface ChartPoint {
   timestamp: string
   actual: number | null
-  predicted: number | null
+  predicted: number | null      // future ensemble
+  ridgeRF: number | null        // future ridge+rf
+  gluformer: number | null      // future gluformer
+  pastEnsemble: number | null   // accuracy: what ensemble predicted for this past time
+  pastRidgeRF: number | null
+  pastGluformer: number | null
   iob: number | null
   cob: number | null
 }
 
 interface Props {
   data: GlucoseReading[]
-  predictionData?: GlucoseReading[]
+  predictionData?: GlucoseReading[]        // ensemble future
+  ridgeRFData?: GlucoseReading[]           // ridge_rf future
+  gluformerData?: GlucoseReading[]         // gluformer future
+  pastPredictions?: PastPredictionPoint[]  // accuracy history
   iobCurve?: IOBPoint[]
   cobGrams?: number
   height?: number
@@ -37,10 +45,12 @@ function zoneColor(mg: number): string {
 function buildChartData(
   data: GlucoseReading[],
   predictionData: GlucoseReading[],
+  ridgeRFData: GlucoseReading[],
+  gluformerData: GlucoseReading[],
+  pastPredictions: PastPredictionPoint[],
   iobCurve: IOBPoint[],
   cobGrams: number,
 ): ChartPoint[] {
-  // Build IOB/COB lookup by timestamp for prediction points
   const iobMap = new Map<string, number>()
   const cobMap = new Map<string, number>()
   const refTime = iobCurve.length ? parseISO(iobCurve[0].timestamp).getTime() : 0
@@ -51,25 +61,59 @@ function buildChartData(
     cobMap.set(pt.timestamp, Math.max(0, cobGrams * (1 - elapsedMin / 180)))
   })
 
-  const predictionTimes = new Set(predictionData.map((p) => p.timestamp))
+  const predictionTimes = new Set([
+    ...predictionData.map((p) => p.timestamp),
+    ...ridgeRFData.map((p) => p.timestamp),
+    ...gluformerData.map((p) => p.timestamp),
+  ])
 
-  // Merge and sort all timestamps numerically.
-  // Both history (Z-suffixed UTC) and prediction (Z-suffixed UTC) strings are sortable this
-  // way; numeric comparison is also robust if the format ever drifts.
+  // Numeric sort handles mixed formats (Z-suffixed UTC + any drift) correctly.
   const allTimestamps = [
     ...data.map((r) => r.timestamp),
     ...predictionData.map((r) => r.timestamp),
-  ].sort((a, b) => new Date(a).getTime() - new Date(b).getTime())
+    ...ridgeRFData.map((r) => r.timestamp),
+    ...gluformerData.map((r) => r.timestamp),
+  ]
+    .filter((ts, i, arr) => arr.indexOf(ts) === i)
+    .sort((a, b) => new Date(a).getTime() - new Date(b).getTime())
 
   const actualMap = new Map(data.map((r) => [r.timestamp, r.glucose_mg_dl]))
   const predictedMap = new Map(predictionData.map((r) => [r.timestamp, r.glucose_mg_dl]))
+  const ridgeRFMap = new Map(ridgeRFData.map((r) => [r.timestamp, r.glucose_mg_dl]))
+  const gluformerMap = new Map(gluformerData.map((r) => [r.timestamp, r.glucose_mg_dl]))
+
+  // Past predictions are keyed by target_time — snap to nearest history timestamp (±2.5 min).
+  const pastEnsembleMap = new Map<string, number>()
+  const pastRidgeRFMap = new Map<string, number>()
+  const pastGluformerMap = new Map<string, number>()
+  const historyTsMs = new Map(data.map((r) => [new Date(r.timestamp).getTime(), r.timestamp]))
+
+  for (const pt of pastPredictions) {
+    const targetMs = new Date(pt.target_time).getTime()
+    // Find closest history timestamp within 2.5 min
+    let bestTs: string | undefined
+    let bestDiff = Infinity
+    for (const [tsMs, ts] of historyTsMs) {
+      const diff = Math.abs(tsMs - targetMs)
+      if (diff < bestDiff && diff <= 150_000) { bestTs = ts; bestDiff = diff }
+    }
+    if (!bestTs) continue
+    if (pt.ensemble != null) pastEnsembleMap.set(bestTs, pt.ensemble)
+    if (pt.ridge_rf != null) pastRidgeRFMap.set(bestTs, pt.ridge_rf)
+    if (pt.gluformer != null) pastGluformerMap.set(bestTs, pt.gluformer)
+  }
 
   return allTimestamps.map((ts) => ({
-    timestamp: ts,
-    actual:    actualMap.get(ts)    ?? null,
-    predicted: predictedMap.get(ts) ?? null,
-    iob:       predictionTimes.has(ts) ? (iobMap.get(ts) ?? null) : null,
-    cob:       predictionTimes.has(ts) ? (cobMap.get(ts) ?? null) : null,
+    timestamp:     ts,
+    actual:        actualMap.get(ts)        ?? null,
+    predicted:     predictedMap.get(ts)     ?? null,
+    ridgeRF:       ridgeRFMap.get(ts)       ?? null,
+    gluformer:     gluformerMap.get(ts)     ?? null,
+    pastEnsemble:  pastEnsembleMap.get(ts)  ?? null,
+    pastRidgeRF:   pastRidgeRFMap.get(ts)   ?? null,
+    pastGluformer: pastGluformerMap.get(ts) ?? null,
+    iob:           predictionTimes.has(ts) ? (iobMap.get(ts) ?? null) : null,
+    cob:           predictionTimes.has(ts) ? (cobMap.get(ts) ?? null) : null,
   }))
 }
 
@@ -91,15 +135,14 @@ function CustomTooltip({ active, payload, label }: any) {
   if (!active || !payload?.length) return null
 
   const pt: ChartPoint = payload[0]?.payload
-  const mg = pt.actual ?? pt.predicted
+  const mg = pt.actual ?? pt.predicted ?? pt.ridgeRF ?? pt.gluformer
   if (mg == null) return null
 
   const color = zoneColor(mg)
   const isPrediction = pt.actual == null
 
   return (
-    <div className="bg-surface-card border border-surface-border rounded-xl px-3 py-2.5 text-xs shadow-xl min-w-[110px]">
-      {/* Glucose value */}
+    <div className="bg-surface-card border border-surface-border rounded-xl px-3 py-2.5 text-xs shadow-xl min-w-[120px]">
       <div className="flex items-baseline gap-1.5 mb-1">
         <span className="font-display text-xl leading-none" style={{ color }}>{mg}</span>
         <span className="text-gray-600 font-medium">mg/dL</span>
@@ -112,7 +155,57 @@ function CustomTooltip({ active, payload, label }: any) {
         {label ? format(parseISO(label), 'HH:mm') : ''}
       </div>
 
-      {/* IOB/COB — shown for prediction points; extendable to historical reconstruction */}
+      {/* Future prediction breakdown */}
+      {isPrediction && (pt.ridgeRF != null || pt.gluformer != null) && (
+        <div className="border-t border-surface-hover pt-1.5 mt-1 flex gap-3">
+          {pt.predicted != null && (
+            <div>
+              <div className="text-[9px] text-gray-600 uppercase tracking-wide">Ensemble</div>
+              <div className="font-semibold" style={{ color: '#8B5CF6' }}>{Math.round(pt.predicted)}</div>
+            </div>
+          )}
+          {pt.ridgeRF != null && (
+            <div>
+              <div className="text-[9px] text-gray-600 uppercase tracking-wide">Ridge+RF</div>
+              <div className="font-semibold" style={{ color: '#3B82F6' }}>{Math.round(pt.ridgeRF)}</div>
+            </div>
+          )}
+          {pt.gluformer != null && (
+            <div>
+              <div className="text-[9px] text-gray-600 uppercase tracking-wide">Gluformer</div>
+              <div className="font-semibold" style={{ color: '#F59E0B' }}>{Math.round(pt.gluformer)}</div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Past accuracy breakdown — shown for history points that have stored predictions */}
+      {!isPrediction && (pt.pastEnsemble != null || pt.pastRidgeRF != null || pt.pastGluformer != null) && (
+        <div className="border-t border-surface-hover pt-1.5 mt-1">
+          <div className="text-[9px] text-gray-600 uppercase tracking-wide mb-1">Predicted</div>
+          <div className="flex gap-3">
+            {pt.pastEnsemble != null && (
+              <div>
+                <div className="text-[9px] text-gray-600">Ensemble</div>
+                <div className="font-semibold" style={{ color: '#8B5CF6' }}>{Math.round(pt.pastEnsemble)}</div>
+              </div>
+            )}
+            {pt.pastRidgeRF != null && (
+              <div>
+                <div className="text-[9px] text-gray-600">Ridge+RF</div>
+                <div className="font-semibold" style={{ color: '#3B82F6' }}>{Math.round(pt.pastRidgeRF)}</div>
+              </div>
+            )}
+            {pt.pastGluformer != null && (
+              <div>
+                <div className="text-[9px] text-gray-600">Gluformer</div>
+                <div className="font-semibold" style={{ color: '#F59E0B' }}>{Math.round(pt.pastGluformer)}</div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {(pt.iob != null || pt.cob != null) && (
         <div className="border-t border-surface-hover pt-1.5 mt-1 flex gap-3">
           {pt.iob != null && (
@@ -136,11 +229,14 @@ function CustomTooltip({ active, payload, label }: any) {
 export default function GlucoseTrace({
   data,
   predictionData = [],
+  ridgeRFData = [],
+  gluformerData = [],
+  pastPredictions = [],
   iobCurve = [],
   cobGrams = 0,
   height = 160,
 }: Props) {
-  const chartData = buildChartData(data, predictionData, iobCurve, cobGrams)
+  const chartData = buildChartData(data, predictionData, ridgeRFData, gluformerData, pastPredictions, iobCurve, cobGrams)
   const lastActualIndex = chartData.findLastIndex((pt) => pt.actual != null)
 
   return (
@@ -159,7 +255,7 @@ export default function GlucoseTrace({
           <ReferenceLine y={70}  stroke="#DC2626" strokeOpacity={0.25} strokeDasharray="4 4" />
 
           {/* "Now" divider — separates history from predictions */}
-          {predictionData.length > 0 && chartData[lastActualIndex] && (
+          {(predictionData.length > 0 || ridgeRFData.length > 0 || gluformerData.length > 0) && chartData[lastActualIndex] && (
             <ReferenceLine
               x={chartData[lastActualIndex].timestamp}
               stroke="#4B5563"
@@ -195,7 +291,7 @@ export default function GlucoseTrace({
             connectNulls={false}
           />
 
-          {/* Prediction line — dashed violet, only renders when predictionData is populated */}
+          {/* Ensemble prediction — dashed violet */}
           <Line
             type="monotone"
             dataKey="predicted"
@@ -205,6 +301,67 @@ export default function GlucoseTrace({
             strokeOpacity={0.75}
             dot={false}
             activeDot={{ r: 4, fill: '#8B5CF6', stroke: '#0A0A0F', strokeWidth: 2 }}
+            connectNulls={false}
+          />
+
+          {/* Ridge+RF prediction — dashed blue */}
+          <Line
+            type="monotone"
+            dataKey="ridgeRF"
+            stroke="#3B82F6"
+            strokeWidth={1.5}
+            strokeDasharray="4 3"
+            strokeOpacity={0.7}
+            dot={false}
+            activeDot={{ r: 4, fill: '#3B82F6', stroke: '#0A0A0F', strokeWidth: 2 }}
+            connectNulls={false}
+          />
+
+          {/* Gluformer prediction — dashed amber */}
+          <Line
+            type="monotone"
+            dataKey="gluformer"
+            stroke="#F59E0B"
+            strokeWidth={1.5}
+            strokeDasharray="4 3"
+            strokeOpacity={0.7}
+            dot={false}
+            activeDot={{ r: 4, fill: '#F59E0B', stroke: '#0A0A0F', strokeWidth: 2 }}
+            connectNulls={false}
+          />
+
+          {/* Past accuracy lines — faint dotted, history portion only */}
+          <Line
+            type="monotone"
+            dataKey="pastEnsemble"
+            stroke="#8B5CF6"
+            strokeWidth={1}
+            strokeDasharray="2 4"
+            strokeOpacity={0.45}
+            dot={false}
+            activeDot={false}
+            connectNulls={false}
+          />
+          <Line
+            type="monotone"
+            dataKey="pastRidgeRF"
+            stroke="#3B82F6"
+            strokeWidth={1}
+            strokeDasharray="2 4"
+            strokeOpacity={0.45}
+            dot={false}
+            activeDot={false}
+            connectNulls={false}
+          />
+          <Line
+            type="monotone"
+            dataKey="pastGluformer"
+            stroke="#F59E0B"
+            strokeWidth={1}
+            strokeDasharray="2 4"
+            strokeOpacity={0.45}
+            dot={false}
+            activeDot={false}
             connectNulls={false}
           />
         </LineChart>

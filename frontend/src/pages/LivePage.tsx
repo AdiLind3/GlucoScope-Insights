@@ -4,30 +4,48 @@ import { useLiveStatus } from '@/hooks/useLiveStatus'
 import { useIOBCurve } from '@/hooks/useIOBCurve'
 import { useCurrentGlucose } from '@/hooks/useCurrentGlucose'
 import { usePredictions } from '@/hooks/usePredictions'
+import { usePastPredictions } from '@/hooks/usePastPredictions'
 import { useSyncStatus } from '@/hooks/useSyncStatus'
 import AmbientGlow from '@/features/live/AmbientGlow'
 import GlucoseHero from '@/features/live/GlucoseHero'
 import GlucoseTrace from '@/features/live/GlucoseTrace'
 import IBCChart from '@/features/live/IBCChart'
+import ModelToggle, { type ModelView } from '@/features/live/ModelToggle'
 import SyncButton from '@/features/live/SyncButton'
 import TracePicker from '@/features/live/TracePicker'
 import SkeletonCard from '@/shared/SkeletonCard'
 
+function stepsToReadings(
+  predictedAt: string,
+  steps: { minutes_ahead: number; mg_dl: number }[] | undefined,
+) {
+  if (!steps?.length) return []
+  const anchorMs = new Date(predictedAt).getTime()
+  return steps.map((step) => ({
+    timestamp: new Date(anchorMs + step.minutes_ahead * 60_000).toISOString(),
+    glucose_mg_dl: step.mg_dl,
+  }))
+}
+
 export default function LivePage() {
   const [traceHours, setTraceHours] = useState<3 | 6 | 12 | 24>(3)
+  const [modelView, setModelView] = useState<ModelView>('ensemble')
   const { data: live, isLoading: liveLoading, isError: liveError } = useLiveStatus()
   const { data: current, isError: currentError } = useCurrentGlucose()
   const { data: iobCurve = [] } = useIOBCurve()
   const { data: syncStatus } = useSyncStatus()
   const { data: history = [] } = useGlucoseHistory(traceHours, { staleTime: 5_000, refetchInterval: 30_000 })
   const { data: predictions } = usePredictions()
+  const { data: pastPredictions = [] } = usePastPredictions(traceHours)
 
-  const predictionData = predictions?.steps_5min?.map((step) => ({
-    timestamp: new Date(
-      new Date(predictions.predicted_at).getTime() + step.minutes_ahead * 60_000,
-    ).toISOString(),
-    glucose_mg_dl: step.mg_dl,
-  })) ?? []
+  const ensembleData = stepsToReadings(predictions?.predicted_at ?? '', predictions?.steps_5min)
+  const ridgeRFData = stepsToReadings(predictions?.predicted_at ?? '', predictions?.ridge_rf_steps)
+  const gluformerData = stepsToReadings(predictions?.predicted_at ?? '', predictions?.gluformer_steps)
+  const hasGluformer = gluformerData.length > 0
+
+  const predictionData  = modelView === 'ridge_rf'  ? [] : modelView === 'gluformer' ? [] : ensembleData
+  const ridgeRFVisible  = modelView === 'ridge_rf'  || modelView === 'compare' ? ridgeRFData : []
+  const gluformerVisible = modelView === 'gluformer' || modelView === 'compare' ? gluformerData : []
 
   return (
     <div className="relative min-h-screen">
@@ -63,9 +81,15 @@ export default function LivePage() {
       {/* Glucose trace */}
       <div className="relative z-10 mx-4 mb-4 bg-surface-card/70 backdrop-blur-sm rounded-2xl border border-surface-border py-3">
         <TracePicker value={traceHours} onChange={setTraceHours} />
+        {predictions && (
+          <ModelToggle value={modelView} onChange={setModelView} hasGluformer={hasGluformer} />
+        )}
         <GlucoseTrace
           data={history}
           predictionData={predictionData}
+          ridgeRFData={ridgeRFVisible}
+          gluformerData={gluformerVisible}
+          pastPredictions={pastPredictions}
           iobCurve={iobCurve}
           cobGrams={live?.cob_grams ?? 0}
           height={160}
