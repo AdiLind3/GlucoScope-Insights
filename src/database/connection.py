@@ -127,6 +127,17 @@ CREATE TABLE IF NOT EXISTS predictions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_predictions_predicted_at ON predictions (predicted_at);
+
+CREATE TABLE IF NOT EXISTS prediction_steps (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    predicted_at    TEXT NOT NULL,
+    target_time     TEXT NOT NULL,
+    model           TEXT NOT NULL DEFAULT 'ensemble',
+    predicted_mg_dl REAL NOT NULL,
+    UNIQUE(predicted_at, target_time, model)
+);
+
+CREATE INDEX IF NOT EXISTS idx_prediction_steps_target ON prediction_steps (target_time);
 """
 
 

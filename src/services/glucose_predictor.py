@@ -20,7 +20,9 @@ class PredictionResult:
     p180: float
     lower_band: float
     upper_band: float
-    steps_5min: list[float] = field(default_factory=list)
+    steps_5min: list[float] = field(default_factory=list)    # ensemble average
+    ridge_rf_steps: list[float] = field(default_factory=list)
+    gluformer_steps: list[float] = field(default_factory=list)
 
 
 class RidgeRFPredictor:
@@ -217,21 +219,30 @@ class EnsemblePredictor:
         ]))
         half_band = max(disagreement, gluformer_std) * 1.96
 
+        ridge_steps = _interpolate_steps(current_bg, ridge["p15"], ridge["p30"], ridge["p60"])
+        gf_steps = gluformer[:12]
+        ensemble_steps = [(r + g) / 2.0 for r, g in zip(ridge_steps, gf_steps)]
+
         return PredictionResult(
             p15=p15, p30=p30, p60=p60, p180=ridge["p180"],
             lower_band=current_bg - half_band,
             upper_band=current_bg + half_band,
-            steps_5min=gluformer[:12],
+            steps_5min=ensemble_steps,
+            ridge_rf_steps=ridge_steps,
+            gluformer_steps=gf_steps,
         )
 
     def _ridge_only(self, ridge: dict[str, float], current_bg: float) -> PredictionResult:
         half_band = abs(ridge["p60"] - ridge["p15"]) * 0.5
+        ridge_steps = _interpolate_steps(current_bg, ridge["p15"], ridge["p30"], ridge["p60"])
         return PredictionResult(
             p15=ridge["p15"], p30=ridge["p30"],
             p60=ridge["p60"], p180=ridge["p180"],
             lower_band=current_bg - half_band,
             upper_band=current_bg + half_band,
-            steps_5min=_interpolate_steps(current_bg, ridge["p15"], ridge["p30"], ridge["p60"]),
+            steps_5min=ridge_steps,
+            ridge_rf_steps=ridge_steps,
+            gluformer_steps=[],
         )
 
 

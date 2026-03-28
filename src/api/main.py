@@ -8,7 +8,7 @@ import asyncio
 import logging
 import time
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import AsyncGenerator
 
@@ -29,7 +29,7 @@ from src.api.routes.predictions import router as predictions_router
 from src.api.routes.reconcile import router as reconcile_router
 from src.api.routes.sync import router as sync_router
 from src.cache.redis_client import RedisClient, get_redis_client
-from src.config.constants import PREDICTION_MIN_READINGS
+from src.config.constants import PREDICTION_MIN_READINGS, PREDICTION_RIDGE_RF_LOOKBACK
 from src.config.settings import get_sync_settings
 from src.database.connection import get_connection, init_db
 from src.services.glucose_predictor import EnsemblePredictor
@@ -62,6 +62,71 @@ async def _check_redis(client: RedisClient) -> bool:
 # ---------------------------------------------------------------------------
 # Lifespan
 # ---------------------------------------------------------------------------
+
+
+async def _backfill_predictions(
+    db_path: Path,
+    predictor: EnsemblePredictor,
+    all_readings: list[tuple[datetime, float]],
+    backfill_hours: int = 3,
+) -> None:
+    """Populate prediction_steps with retro-predicted values for the last N hours.
+
+    Runs once at startup if the table is empty, so the accuracy overlay is immediately
+    available on the live chart without waiting for new predictions to accumulate.
+    """
+    try:
+        async with aiosqlite.connect(db_path) as conn:
+            async with conn.execute("SELECT COUNT(*) FROM prediction_steps") as cur:
+                row = await cur.fetchone()
+            existing_count = row[0] if row else 0
+
+        if existing_count > 0:
+            logger.info("Prediction backfill skipped — %d rows already present", existing_count)
+            return
+
+        if len(all_readings) < PREDICTION_RIDGE_RF_LOOKBACK + 12:
+            logger.warning("Not enough readings for prediction backfill")
+            return
+
+        cutoff = all_readings[-1][0] - timedelta(hours=backfill_hours)
+
+        rows: list[tuple[str, str, str, float]] = []
+        for i in range(PREDICTION_RIDGE_RF_LOOKBACK, len(all_readings) - 12):
+            ts = all_readings[i][0]
+            if ts < cutoff:
+                continue
+            window = all_readings[max(0, i - PREDICTION_RIDGE_RF_LOOKBACK + 1): i + 1]
+            try:
+                result = await asyncio.to_thread(predictor.predict, window)
+            except Exception:
+                continue
+            predicted_at_str = ts.isoformat()
+            for j, v in enumerate(result.steps_5min):
+                target_ts = (ts + timedelta(minutes=(j + 1) * 5)).isoformat()
+                rows.append((predicted_at_str, target_ts, "ensemble", round(v, 1)))
+            for j, v in enumerate(result.ridge_rf_steps):
+                target_ts = (ts + timedelta(minutes=(j + 1) * 5)).isoformat()
+                rows.append((predicted_at_str, target_ts, "ridge_rf", round(v, 1)))
+            if result.gluformer_steps:
+                for j, v in enumerate(result.gluformer_steps):
+                    target_ts = (ts + timedelta(minutes=(j + 1) * 5)).isoformat()
+                    rows.append((predicted_at_str, target_ts, "gluformer", round(v, 1)))
+
+        if not rows:
+            logger.info("Prediction backfill: no rows to insert")
+            return
+
+        async with aiosqlite.connect(db_path) as conn:
+            await conn.executemany(
+                "INSERT OR IGNORE INTO prediction_steps "
+                "(predicted_at, target_time, model, predicted_mg_dl) VALUES (?, ?, ?, ?)",
+                rows,
+            )
+            await conn.commit()
+        logger.info("Prediction backfill complete: %d rows inserted", len(rows))
+    except Exception:
+        logger.warning("Prediction backfill failed", exc_info=True)
 
 
 @asynccontextmanager
@@ -103,6 +168,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
     app.state.scheduler = scheduler
 
     predictor = EnsemblePredictor()
+    readings: list[tuple[datetime, float]] = []
     try:
         async with aiosqlite.connect(db_path) as pred_conn:
             async with pred_conn.execute(
@@ -120,6 +186,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
     except Exception as exc:
         logger.error("Predictor training failed: %s", exc)
     app.state.predictor = predictor
+
+    if predictor._ridge_rf._is_trained and readings:
+        # backfill_hours+1: generate predictions from (history_window+1h) back so
+        # their target times fall within the 3h history window shown in the live chart.
+        asyncio.create_task(_backfill_predictions(db_path, predictor, readings, backfill_hours=4))
 
     logger.info("GlucoVision startup complete — db=%s, redis=%s", db_path, settings.redis_url)
     yield
