@@ -145,11 +145,13 @@ CREATE TABLE IF NOT EXISTS meal_logs (
     logged_at   TEXT    NOT NULL,
     total_carbs_g REAL  NOT NULL,
     source      TEXT    NOT NULL,
-    confidence  TEXT,
+    confidence  TEXT    CHECK(confidence IN ('high', 'medium', 'low')),
     foods_json  TEXT    NOT NULL,
-    photo_data  TEXT,
+    photo_data  TEXT,   -- base64-encoded JPEG; NULL when no photo submitted
     notes       TEXT
 );
+
+CREATE INDEX IF NOT EXISTS idx_meal_logs_logged_at ON meal_logs (logged_at);
 """
 
 
