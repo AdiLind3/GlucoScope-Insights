@@ -162,3 +162,65 @@ class GluformerPredictor:
             pred, log_var = self._model(self.SUBJECT_ID, timestamps, glucose_vals)
 
         return pred.tolist(), log_var.tolist()
+
+
+class EnsemblePredictor:
+    """Combines RidgeRF + Gluformer-tiny with graceful Gluformer fallback."""
+
+    def __init__(self, gluformer_path: str | None = None) -> None:
+        self._ridge_rf = RidgeRFPredictor()
+        self._gluformer: Any = GluformerPredictor(model_path=gluformer_path)
+
+    def train(self, readings: list[tuple[datetime, float]]) -> None:
+        self._ridge_rf.train(readings)
+
+    def predict(self, readings: list[tuple[datetime, float]]) -> PredictionResult:
+        """Run ensemble inference; falls back to Ridge+RF if Gluformer fails."""
+        ridge_preds = self._ridge_rf.predict(readings)
+
+        try:
+            gluformer_preds, log_var = self._gluformer.predict(readings)
+            return self._blend(ridge_preds, gluformer_preds, log_var, readings[-1][1])
+        except Exception as exc:
+            logger.warning("Gluformer fallback (Ridge+RF only): %s", exc)
+            return self._ridge_only(ridge_preds, readings[-1][1])
+
+    def _blend(
+        self,
+        ridge: dict[str, float],
+        gluformer: list[float],
+        log_var: list[float],
+        current_bg: float,
+    ) -> PredictionResult:
+        """Average both models per horizon; derive confidence from disagreement + uncertainty."""
+        g15 = float(np.mean(gluformer[:3]))
+        g30 = gluformer[5]
+        g60 = gluformer[11]
+
+        p15 = (ridge["p15"] + g15) / 2.0
+        p30 = (ridge["p30"] + g30) / 2.0
+        p60 = (ridge["p60"] + g60) / 2.0
+
+        gluformer_std = float(np.mean([np.exp(lv / 2) for lv in log_var]))
+        disagreement = float(np.mean([
+            abs(ridge["p15"] - g15),
+            abs(ridge["p60"] - g60),
+        ]))
+        half_band = max(disagreement, gluformer_std) * 1.96
+
+        return PredictionResult(
+            p15=p15, p30=p30, p60=p60, p180=ridge["p180"],
+            lower_band=current_bg - half_band,
+            upper_band=current_bg + half_band,
+            steps_5min=gluformer[:12],
+        )
+
+    def _ridge_only(self, ridge: dict[str, float], current_bg: float) -> PredictionResult:
+        half_band = abs(ridge["p60"] - ridge["p15"]) * 0.5
+        return PredictionResult(
+            p15=ridge["p15"], p30=ridge["p30"],
+            p60=ridge["p60"], p180=ridge["p180"],
+            lower_band=current_bg - half_band,
+            upper_band=current_bg + half_band,
+            steps_5min=[],
+        )
