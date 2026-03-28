@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
-from src.services.carb_estimator import estimate, CarbEstimateResult, FoodItemResult
+from src.services.carb_estimator import estimate, estimate_tier1, CarbEstimateResult, FoodItemResult
 
 
 def _make_settings(
@@ -77,17 +77,26 @@ async def test_tier2_without_api_key_raises() -> None:
         await estimate(b"img", MagicMock(), settings)
 
 
-def test_food_item_carbs_g_calculation() -> None:
-    item = FoodItemResult(name="rice", grams=150.0, carbs_per_100g=28.0, carbs_g=150.0 * 28.0 / 100)
-    assert item.carbs_g == 42.0
+@pytest.mark.asyncio
+async def test_tier1_computes_carbs_g_from_grams_and_rate() -> None:
+    redis = MagicMock()
+    fake_items = [{"name": "rice", "grams": 150.0}]
+    with patch("src.services.carb_estimator._run_moondream", return_value=fake_items), \
+         patch("src.services.carb_estimator.asyncio.to_thread", new=AsyncMock(side_effect=lambda fn, *a: fn(*a))), \
+         patch("src.services.usda_client.lookup_carbs_per_100g", AsyncMock(return_value=28.0)):
+        result = await estimate_tier1(b"img", redis, usda_api_key=None)
+    assert result.items[0].carbs_g == 42.0
 
 
-def test_carb_estimate_total_is_sum_of_items() -> None:
-    items = [
-        FoodItemResult(name="rice", grams=100.0, carbs_per_100g=28.0, carbs_g=28.0),
-        FoodItemResult(name="apple", grams=100.0, carbs_per_100g=14.0, carbs_g=14.0),
-    ]
-    result = CarbEstimateResult(items=items, total_carbs_g=42.0, confidence="medium", source="tier1_moondream")
+@pytest.mark.asyncio
+async def test_tier1_total_carbs_is_sum_of_items() -> None:
+    redis = MagicMock()
+    fake_items = [{"name": "rice", "grams": 100.0}, {"name": "apple", "grams": 100.0}]
+    usda_returns = [28.0, 14.0]
+    with patch("src.services.carb_estimator._run_moondream", return_value=fake_items), \
+         patch("src.services.carb_estimator.asyncio.to_thread", new=AsyncMock(side_effect=lambda fn, *a: fn(*a))), \
+         patch("src.services.usda_client.lookup_carbs_per_100g", AsyncMock(side_effect=usda_returns)):
+        result = await estimate_tier1(b"img", redis, usda_api_key=None)
     assert result.total_carbs_g == 42.0
 
 
