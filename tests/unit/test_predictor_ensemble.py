@@ -71,7 +71,7 @@ def test_ensemble_falls_back_to_ridge_when_gluformer_fails():
     assert isinstance(result, PredictionResult)
 
 
-def test_ensemble_fallback_steps_5min_empty():
+def test_ensemble_fallback_steps_5min_has_12_interpolated_steps():
     ensemble = EnsemblePredictor()
     readings = _make_readings(250)
     ensemble._ridge_rf.train(readings)
@@ -79,7 +79,7 @@ def test_ensemble_fallback_steps_5min_empty():
     mock_gf.predict.side_effect = RuntimeError("model unavailable")
     ensemble._gluformer = mock_gf
     result = ensemble.predict(readings[-50:])
-    assert result.steps_5min == []
+    assert len(result.steps_5min) == 12
 
 
 def test_ensemble_p60_physiologically_plausible():
