@@ -29,33 +29,14 @@ async def test_meal_logs_table_exists(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_meal_logs_has_foods_json_column(tmp_path: Path) -> None:
+@pytest.mark.parametrize("column", ["foods_json", "logged_at", "source"])
+async def test_meal_logs_required_column_present(tmp_path: Path, column: str) -> None:
     db_path = str(tmp_path / "test.db")
     init_db(db_path)
     async with aiosqlite.connect(db_path) as db:
         async with db.execute("PRAGMA table_info(meal_logs)") as cur:
             columns = [row[1] async for row in cur]
-    assert "foods_json" in columns
-
-
-@pytest.mark.asyncio
-async def test_meal_logs_required_columns_present(tmp_path: Path) -> None:
-    db_path = str(tmp_path / "test.db")
-    init_db(db_path)
-    async with aiosqlite.connect(db_path) as db:
-        async with db.execute("PRAGMA table_info(meal_logs)") as cur:
-            columns = [row[1] async for row in cur]
-    assert "logged_at" in columns
-
-
-@pytest.mark.asyncio
-async def test_meal_logs_source_column_present(tmp_path: Path) -> None:
-    db_path = str(tmp_path / "test.db")
-    init_db(db_path)
-    async with aiosqlite.connect(db_path) as db:
-        async with db.execute("PRAGMA table_info(meal_logs)") as cur:
-            columns = [row[1] async for row in cur]
-    assert "source" in columns
+    assert column in columns
 
 
 @pytest.mark.asyncio
@@ -84,7 +65,6 @@ async def test_meal_logs_photo_data_nullable(tmp_path: Path) -> None:
         )
         await db.commit()
     # no exception = photo_data is nullable
-    assert True
 
 
 # --- Route tests ---
