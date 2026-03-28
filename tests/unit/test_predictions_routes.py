@@ -64,7 +64,7 @@ def _make_app(db_path: str, mock_predictor: MagicMock) -> FastAPI:
 @pytest.fixture
 def client(tmp_path):
     db_path = str(tmp_path / "test.db")
-    asyncio.get_event_loop().run_until_complete(_setup_db(db_path))
+    asyncio.run(_setup_db(db_path))
     mock_predictor = MagicMock(spec=EnsemblePredictor)
     mock_predictor._ridge_rf = MagicMock()
     mock_predictor._ridge_rf._is_trained = True
@@ -105,7 +105,7 @@ def test_next_hour_steps_5min_has_12_entries(client):
 
 def test_next_hour_returns_cached_response(tmp_path):
     db_path = str(tmp_path / "test.db")
-    asyncio.get_event_loop().run_until_complete(_setup_db(db_path))
+    asyncio.run(_setup_db(db_path))
     mock_predictor = MagicMock(spec=EnsemblePredictor)
     mock_predictor._ridge_rf = MagicMock()
     mock_predictor._ridge_rf._is_trained = True
@@ -129,3 +129,37 @@ def test_next_hour_returns_cached_response(tmp_path):
     with TestClient(app) as c:
         data = c.get("/api/v1/predictions/next-hour").json()
     assert data["p15_mg_dl"] == pytest.approx(99.0)
+
+
+def test_next_hour_returns_503_when_model_not_trained(tmp_path):
+    db_path = str(tmp_path / "test.db")
+    asyncio.run(_setup_db(db_path))
+    mock_predictor = MagicMock(spec=EnsemblePredictor)
+    mock_predictor._ridge_rf = MagicMock()
+    mock_predictor._ridge_rf._is_trained = False
+    with TestClient(_make_app(db_path, mock_predictor)) as c:
+        response = c.get("/api/v1/predictions/next-hour")
+    assert response.status_code == 503
+
+
+def test_next_hour_returns_404_when_no_readings(tmp_path):
+    db_path = str(tmp_path / "empty.db")
+    # Create DB with empty cgm_readings table
+    async def _setup_empty_db(path: str) -> None:
+        async with aiosqlite.connect(path) as db:
+            await db.execute("""
+                CREATE TABLE cgm_readings (
+                    id INTEGER PRIMARY KEY,
+                    timestamp TEXT NOT NULL,
+                    glucose_mg_dl REAL NOT NULL,
+                    source TEXT
+                )
+            """)
+            await db.commit()
+    asyncio.run(_setup_empty_db(db_path))
+    mock_predictor = MagicMock(spec=EnsemblePredictor)
+    mock_predictor._ridge_rf = MagicMock()
+    mock_predictor._ridge_rf._is_trained = True
+    with TestClient(_make_app(db_path, mock_predictor)) as c:
+        response = c.get("/api/v1/predictions/next-hour")
+    assert response.status_code == 404
