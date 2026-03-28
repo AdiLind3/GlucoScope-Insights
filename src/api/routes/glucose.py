@@ -127,8 +127,10 @@ async def get_glucose_history(request: Request, hours: int = 3) -> list:
         logger.exception("DB query failed for get_glucose_history hours=%d", hours)
         raise HTTPException(status_code=500, detail="Database error")
 
+    # DB stores UTC-naive strings. Append 'Z' so clients (JS/date-fns) treat them
+    # as UTC rather than local time, which would shift display by the user's UTC offset.
     result = [
-        {"timestamp": row["timestamp"], "glucose_mg_dl": float(row["glucose_mg_dl"])}
+        {"timestamp": row["timestamp"] + "Z", "glucose_mg_dl": float(row["glucose_mg_dl"])}
         for row in rows
     ]
     try:

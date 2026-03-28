@@ -49,7 +49,7 @@ async def get_next_hour_predictions(request: Request) -> JSONResponse:
     last_ts = readings[-1][0]
 
     payload = {
-        "predicted_at": last_ts.isoformat(),
+        "predicted_at": last_ts.isoformat() + "Z",
         "p15_mg_dl": result.p15,
         "p30_mg_dl": result.p30,
         "p60_mg_dl": result.p60,

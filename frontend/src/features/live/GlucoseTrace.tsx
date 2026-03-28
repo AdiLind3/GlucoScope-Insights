@@ -53,11 +53,13 @@ function buildChartData(
 
   const predictionTimes = new Set(predictionData.map((p) => p.timestamp))
 
-  // Merge and sort all timestamps
+  // Merge and sort all timestamps numerically.
+  // Both history (Z-suffixed UTC) and prediction (Z-suffixed UTC) strings are sortable this
+  // way; numeric comparison is also robust if the format ever drifts.
   const allTimestamps = [
     ...data.map((r) => r.timestamp),
     ...predictionData.map((r) => r.timestamp),
-  ].sort()
+  ].sort((a, b) => new Date(a).getTime() - new Date(b).getTime())
 
   const actualMap = new Map(data.map((r) => [r.timestamp, r.glucose_mg_dl]))
   const predictedMap = new Map(predictionData.map((r) => [r.timestamp, r.glucose_mg_dl]))
