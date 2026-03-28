@@ -24,6 +24,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from src.api.routes.glucose import router as glucose_router
 from src.api.routes.live import router as live_router
+from src.api.routes.meals import router as meals_router
 from src.api.routes.metrics import router as metrics_router
 from src.api.routes.predictions import router as predictions_router
 from src.api.routes.reconcile import router as reconcile_router
@@ -192,6 +193,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
         # their target times fall within the 3h history window shown in the live chart.
         asyncio.create_task(_backfill_predictions(db_path, predictor, readings, backfill_hours=4))
 
+    app.state.settings = settings
     logger.info("GlucoVision startup complete — db=%s, redis=%s", db_path, settings.redis_url)
     yield
 
@@ -251,6 +253,7 @@ app.include_router(metrics_router)
 app.include_router(live_router)
 app.include_router(reconcile_router)
 app.include_router(predictions_router, prefix="/api/v1/predictions", tags=["predictions"])
+app.include_router(meals_router, prefix="/api/v1/meals", tags=["meals"])
 
 
 # ---------------------------------------------------------------------------
