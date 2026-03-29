@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
-from src.services.carb_estimator import estimate, estimate_tier1, CarbEstimateResult, FoodItemResult
+from src.services.carb_estimator import estimate, estimate_tier1, CarbEstimateResult, FoodItemResult, _parse_moondream_output
 
 
 def _make_settings(
@@ -127,3 +127,15 @@ async def test_moondream_model_loaded_only_once() -> None:
         await mod.estimate_tier1(b"img", redis, usda_api_key=None)
         await mod.estimate_tier1(b"img", redis, usda_api_key=None)
     assert call_count == 1
+
+
+def test_parse_moondream_output_extracts_items() -> None:
+    text = "rice: 150g\npasta: 200g"
+    result = _parse_moondream_output(text)
+    assert result[0]["name"] == "rice"
+
+
+def test_parse_moondream_output_skips_non_matching_lines() -> None:
+    text = "rice: 150g\nnot a food item\napple: 80g"
+    result = _parse_moondream_output(text)
+    assert len(result) == 2

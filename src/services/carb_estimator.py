@@ -5,7 +5,8 @@ import io
 import json
 import logging
 import re
-from typing import Any
+import threading
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
@@ -14,11 +15,14 @@ from src.services import usda_client
 logger = logging.getLogger(__name__)
 
 _moondream_cache: tuple | None = None
+_moondream_lock = threading.Lock()
 
 _MOONDREAM_PROMPT = (
     "List each food item visible with its estimated weight in grams. "
     "Use this format exactly, one item per line: foodname: Xg"
 )
+
+_GEMINI_MODEL = "gemini-3.1-flash-lite-preview"
 
 _GEMINI_PROMPT = (
     "Identify each food item in this meal photo. Use the plate as a ~10 inch (25 cm) "
@@ -41,7 +45,7 @@ class FoodItemResult(BaseModel):
 class CarbEstimateResult(BaseModel):
     items: list[FoodItemResult]
     total_carbs_g: float
-    confidence: str
+    confidence: Literal["high", "medium", "low"]
     source: str
 
 
@@ -63,7 +67,9 @@ def _run_moondream(image_bytes: bytes) -> list[dict[str, float]]:
     from PIL import Image
 
     if _moondream_cache is None:
-        _moondream_cache = _load_moondream()
+        with _moondream_lock:
+            if _moondream_cache is None:
+                _moondream_cache = _load_moondream()
     model, tokenizer = _moondream_cache
     image = Image.open(io.BytesIO(image_bytes))
     encoded = model.encode_image(image)
@@ -74,7 +80,7 @@ def _run_moondream(image_bytes: bytes) -> list[dict[str, float]]:
 def _parse_moondream_output(text: str) -> list[dict[str, float]]:
     items = []
     for line in text.strip().split("\n"):
-        match = re.search(r"([a-zA-Z][a-zA-Z\s]+):\s*(\d+(?:\.\d+)?)\s*g", line)
+        match = re.match(r"^([a-zA-Z][a-zA-Z\s]+):\s*(\d+(?:\.\d+)?)\s*g", line.strip())
         if match:
             items.append({"name": match.group(1).strip(), "grams": float(match.group(2))})
     return items
@@ -109,23 +115,34 @@ async def estimate_tier1(
     )
 
 
-async def estimate_tier2(image_bytes: bytes, api_key: str) -> CarbEstimateResult:
+def _call_gemini(api_key: str, image_bytes: bytes) -> dict:
+    """Run synchronous Gemini API call. Intended for asyncio.to_thread."""
     from google import genai
     from google.genai import types
 
     client = genai.Client(api_key=api_key)
     response = client.models.generate_content(
-        model="gemini-3.1-flash-lite-preview",
+        model=_GEMINI_MODEL,
         contents=[
             types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg"),
             types.Part.from_text(text=_GEMINI_PROMPT),
         ],
     )
-    data = json.loads(response.text)
-    items = [FoodItemResult(**item) for item in data["items"]]
+    return json.loads(response.text)
+
+
+async def estimate_tier2(image_bytes: bytes, api_key: str) -> CarbEstimateResult:
+    try:
+        data = await asyncio.to_thread(_call_gemini, api_key, image_bytes)
+    except Exception as exc:
+        logger.error("Gemini estimation failed: %s", exc)
+        raise
+
+    items = [FoodItemResult(**item) for item in data.get("items", [])]
+    total = round(sum(i.carbs_g for i in items), 1)
     return CarbEstimateResult(
         items=items,
-        total_carbs_g=data["total_carbs_g"],
+        total_carbs_g=total,
         confidence=data.get("confidence", "medium"),
         source="tier2_gemini",
     )
