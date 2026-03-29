@@ -115,14 +115,31 @@ async def estimate_tier1(
     )
 
 
+_MAX_IMAGE_PX = 1024
+
+
 def _normalize_image(image_bytes: bytes) -> bytes:
-    """Re-encode through Pillow to produce a clean JPEG Gemini accepts."""
-    import io
+    """Resize to max 1024px on the long side and re-encode as clean JPEG."""
     from PIL import Image
+
+    original_kb = len(image_bytes) / 1024
     img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    w, h = img.size
+    scale = min(1.0, _MAX_IMAGE_PX / max(w, h))
+    if scale < 1.0:
+        new_w, new_h = int(w * scale), int(h * scale)
+        img = img.resize((new_w, new_h), Image.LANCZOS)
+        logger.info(
+            "Image resized %dx%d -> %dx%d (%.0f KB input)",
+            w, h, new_w, new_h, original_kb,
+        )
+    else:
+        logger.info("Image %dx%d, %.0f KB (no resize needed)", w, h, original_kb)
     buf = io.BytesIO()
     img.save(buf, format="JPEG", quality=85)
-    return buf.getvalue()
+    result = buf.getvalue()
+    logger.info("Normalized image: %.0f KB ready to send", len(result) / 1024)
+    return result
 
 
 def _call_gemini(api_key: str, image_bytes: bytes) -> dict:
@@ -130,7 +147,9 @@ def _call_gemini(api_key: str, image_bytes: bytes) -> dict:
     from google import genai
     from google.genai import types
 
+    logger.info("Normalizing image for Gemini...")
     clean_bytes = _normalize_image(image_bytes)
+    logger.info("Calling Gemini model %s (%.0f KB image)...", _GEMINI_MODEL, len(clean_bytes) / 1024)
     client = genai.Client(api_key=api_key)
     response = client.models.generate_content(
         model=_GEMINI_MODEL,
@@ -142,6 +161,7 @@ def _call_gemini(api_key: str, image_bytes: bytes) -> dict:
             response_mime_type="application/json",
         ),
     )
+    logger.info("Gemini responded, parsing result...")
     raw = response.text or ""
     # strip markdown code fences if model ignores mime_type hint
     raw = re.sub(r"^```(?:json)?\s*", "", raw.strip())
