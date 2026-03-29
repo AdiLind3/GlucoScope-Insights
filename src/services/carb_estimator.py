@@ -115,16 +115,27 @@ async def estimate_tier1(
     )
 
 
+def _normalize_image(image_bytes: bytes) -> bytes:
+    """Re-encode through Pillow to produce a clean JPEG Gemini accepts."""
+    import io
+    from PIL import Image
+    img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=85)
+    return buf.getvalue()
+
+
 def _call_gemini(api_key: str, image_bytes: bytes) -> dict:
     """Run synchronous Gemini API call. Intended for asyncio.to_thread."""
     from google import genai
     from google.genai import types
 
+    clean_bytes = _normalize_image(image_bytes)
     client = genai.Client(api_key=api_key)
     response = client.models.generate_content(
         model=_GEMINI_MODEL,
         contents=[
-            types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg"),
+            types.Part.from_bytes(data=clean_bytes, mime_type="image/jpeg"),
             types.Part.from_text(text=_GEMINI_PROMPT),
         ],
         config=types.GenerateContentConfig(
