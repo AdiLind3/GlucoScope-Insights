@@ -22,7 +22,7 @@ _MOONDREAM_PROMPT = (
     "Use this format exactly, one item per line: foodname: Xg"
 )
 
-_GEMINI_MODEL = "gemini-2.5-flash"
+_GEMINI_MODEL = "gemini-3-flash-preview"
 
 _GEMINI_PROMPT = (
     "Identify each food item in this meal photo. Use the plate as a ~10 inch (25 cm) "
