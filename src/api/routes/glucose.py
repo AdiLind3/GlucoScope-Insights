@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, Request
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
-from src.config.constants import TTL_LIVE, TTL_METRICS, TTL_HISTORY
+from src.config.constants import TTL_LIVE, TTL_RECENT, TTL_METRICS, TTL_HISTORY
 from src.database.connection import get_async_connection
 from src.services.iob_cob import calculate_iob
 
@@ -134,7 +134,7 @@ async def get_glucose_history(request: Request, hours: int = 3) -> list:
         for row in rows
     ]
     try:
-        await redis.set(cache_key, json.dumps(result), ttl=TTL_METRICS)
+        await redis.set(cache_key, json.dumps(result), ttl=TTL_RECENT)
     except Exception:
         logger.warning("Cache write failed for %s", cache_key)
     return result

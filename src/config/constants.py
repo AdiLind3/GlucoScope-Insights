@@ -21,9 +21,10 @@ COLOR_HIGH: str = "#F59E0B"
 COLOR_VERY_HIGH: str = "#EA580C"
 
 # Redis cache TTLs (seconds)
-TTL_LIVE: int = 5        # live glucose, IOB, COB
-TTL_METRICS: int = 3600  # TIR, GMI, CV, GRI (1 hour)
-TTL_HISTORY: int = 86400  # AGP, patterns, 90-day summaries (24 hours)
+TTL_LIVE: int = 5          # live glucose, IOB, COB
+TTL_RECENT: int = 60       # recent CGM history windows (3h/6h/12h/24h trace)
+TTL_METRICS: int = 3600    # TIR, GMI, CV, GRI (1 hour)
+TTL_HISTORY: int = 86400   # AGP, patterns, 90-day summaries (24 hours)
 
 # slowapi rate limit strings
 RATE_LIMIT_SYNC: str = "3/hour"      # manual sync triggers (POST /sync/*)
