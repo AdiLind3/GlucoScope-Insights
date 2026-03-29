@@ -127,8 +127,22 @@ def _call_gemini(api_key: str, image_bytes: bytes) -> dict:
             types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg"),
             types.Part.from_text(text=_GEMINI_PROMPT),
         ],
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+        ),
     )
-    return json.loads(response.text)
+    raw = response.text or ""
+    # strip markdown code fences if model ignores mime_type hint
+    raw = re.sub(r"^```(?:json)?\s*", "", raw.strip())
+    raw = re.sub(r"\s*```$", "", raw)
+    if not raw:
+        logger.error("Gemini returned empty response. Finish reason: %s", response.candidates)
+        raise ValueError("Gemini returned an empty response")
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        logger.error("Gemini response not valid JSON: %r", raw[:500])
+        raise
 
 
 async def estimate_tier2(image_bytes: bytes, api_key: str) -> CarbEstimateResult:

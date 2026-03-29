@@ -19,7 +19,7 @@ export function useMealEstimation(): UseMealEstimationReturn {
     setError(null)
     try {
       const raw = photoDataUrl.split(',', 2)[1] ?? photoDataUrl
-      const resp = await apiClient.post<CarbEstimateOut>('/meals/analyze', { photo_b64: raw })
+      const resp = await apiClient.post<CarbEstimateOut>('/meals/analyze', { photo_b64: raw }, { timeout: 60_000 })
       const data = resp.data
       setTierUsed(data.source)
       return data.items.map((item) => ({
