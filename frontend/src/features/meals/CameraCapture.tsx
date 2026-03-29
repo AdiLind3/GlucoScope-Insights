@@ -18,8 +18,13 @@ export default function CameraCapture({ onCapture }: Props) {
     }
   }, [])
 
-  // Video and canvas are always in the DOM so refs are available immediately.
-  // Visibility is toggled via CSS rather than conditional rendering.
+  // Attach stream to video AFTER the element is visible (streaming === true).
+  // Setting srcObject on a display:none element is unreliable in Chrome.
+  useEffect(() => {
+    if (!streaming || !videoRef.current || !streamRef.current) return
+    videoRef.current.srcObject = streamRef.current
+    videoRef.current.play().catch(() => {})
+  }, [streaming])
 
   const startCamera = useCallback(async () => {
     try {
@@ -27,11 +32,6 @@ export default function CameraCapture({ onCapture }: Props) {
         video: { facingMode: { ideal: 'environment' } },
       })
       streamRef.current = stream
-      const video = videoRef.current!
-      video.srcObject = stream
-      video.play().catch(() => {
-        // browser autoplay policy may block play(); stream is still active
-      })
       setStreaming(true)
     } catch (err) {
       if (err instanceof DOMException && err.name === 'NotAllowedError') {
@@ -63,13 +63,11 @@ export default function CameraCapture({ onCapture }: Props) {
 
   return (
     <div className="space-y-3">
-      {/* Always rendered so videoRef is available before streaming starts */}
       <video
         ref={videoRef}
         className={streaming ? 'w-full rounded-2xl' : 'hidden'}
         playsInline
         muted
-        autoPlay
       />
       <canvas ref={canvasRef} className="hidden" />
 
