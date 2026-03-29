@@ -1,4 +1,11 @@
 {
+  "permissions": {
+    "allow": [
+      "Bash(python -c \"import sklearn; print\\(''sklearn installed''\\)\")",
+      "Bash(python -m pip list)",
+      "Bash(python -m pip install --quiet scikit-learn numpy)"
+    ]
+  },
   "hooks": {
     "Notification": [
       {
