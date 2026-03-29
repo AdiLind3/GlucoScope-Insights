@@ -16,15 +16,25 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-class FoodItemOut(BaseModel):
+class FoodAnalysisItem(BaseModel):
+    """Food item returned from /analyze — all fields present from AI."""
     name: str
     grams: float
     carbs_per_100g: float
     carbs_g: float
 
 
+class MealFood(BaseModel):
+    """Food item as stored — grams/carbs_per_100g optional for manually entered items."""
+    name: str
+    carbs: float
+    grams: float | None = None
+    carbs_per_100g: float | None = None
+    source: str | None = None
+
+
 class CarbEstimateOut(BaseModel):
-    items: list[FoodItemOut]
+    items: list[FoodAnalysisItem]
     total_carbs_g: float
     confidence: str
     source: str
@@ -36,9 +46,7 @@ class AnalyzeRequest(BaseModel):
 
 class MealLogIn(BaseModel):
     total_carbs_g: float
-    foods: list[FoodItemOut]
-    source: str = "manual"
-    confidence: str | None = None
+    foods: list[MealFood]
     notes: str | None = None
     photo_data: str | None = None
 
@@ -49,7 +57,7 @@ class MealLogOut(BaseModel):
     total_carbs_g: float
     source: str
     confidence: str | None
-    foods: list[FoodItemOut]
+    foods: list[MealFood]
     notes: str | None
 
 
@@ -71,7 +79,7 @@ async def analyze_meal_photo(request: Request, body: AnalyzeRequest) -> CarbEsti
         raise HTTPException(status_code=500, detail="Estimation failed")
     logger.info("Analyzed meal photo: %.1fg carbs via %s", result.total_carbs_g, result.source)
     return CarbEstimateOut(
-        items=[FoodItemOut(**item.model_dump()) for item in result.items],
+        items=[FoodAnalysisItem(**item.model_dump()) for item in result.items],
         total_carbs_g=result.total_carbs_g,
         confidence=result.confidence,
         source=result.source,
@@ -87,7 +95,7 @@ async def save_meal_log(request: Request, body: MealLogIn) -> MealLogOut:
         cur = await db.execute(
             "INSERT INTO meal_logs (logged_at, total_carbs_g, source, confidence, foods_json, photo_data, notes) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (logged_at, body.total_carbs_g, body.source, body.confidence, foods_json, body.photo_data, body.notes),
+            (logged_at, body.total_carbs_g, "manual", None, foods_json, body.photo_data, body.notes),
         )
         row_id = cur.lastrowid
     logger.info("Saved meal log id=%s total_carbs=%.1fg", row_id, body.total_carbs_g)
@@ -95,8 +103,8 @@ async def save_meal_log(request: Request, body: MealLogIn) -> MealLogOut:
         id=row_id,
         logged_at=logged_at,
         total_carbs_g=body.total_carbs_g,
-        source=body.source,
-        confidence=body.confidence,
+        source="manual",
+        confidence=None,
         foods=body.foods,
         notes=body.notes,
     )
@@ -119,7 +127,7 @@ async def list_meal_logs(request: Request) -> list[MealLogOut]:
             total_carbs_g=row["total_carbs_g"],
             source=row["source"],
             confidence=row["confidence"],
-            foods=[FoodItemOut(**item) for item in json.loads(row["foods_json"])],
+            foods=[MealFood(**item) for item in json.loads(row["foods_json"])],
             notes=row["notes"],
         )
         for row in rows

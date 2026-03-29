@@ -21,12 +21,14 @@ export default function CameraCapture({ onCapture }: Props) {
   const startCamera = useCallback(async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' },
+        video: { facingMode: { ideal: 'environment' } },
       })
       streamRef.current = stream
       if (videoRef.current) {
         videoRef.current.srcObject = stream
-        await videoRef.current.play()
+        videoRef.current.play().catch(() => {
+          // autoplay may be restricted by browser policy; stream is still active
+        })
         setStreaming(true)
       }
     } catch (err) {

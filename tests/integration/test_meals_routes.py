@@ -124,7 +124,7 @@ def test_analyze_missing_photo_returns_422(db_path: str) -> None:
 def test_save_meal_returns_200(db_path: str) -> None:
     payload = {
         "total_carbs_g": 43.1,
-        "foods": [{"name": "rice", "grams": 150.0, "carbs_per_100g": 28.7, "carbs_g": 43.1}],
+        "foods": [{"name": "rice", "carbs": 43.1, "grams": 150.0, "carbs_per_100g": 28.7}],
     }
     with TestClient(_make_app(db_path)) as c:
         resp = c.post("/api/v1/meals/", json=payload)
@@ -134,7 +134,7 @@ def test_save_meal_returns_200(db_path: str) -> None:
 def test_save_meal_returns_id(db_path: str) -> None:
     payload = {
         "total_carbs_g": 43.1,
-        "foods": [{"name": "rice", "grams": 150.0, "carbs_per_100g": 28.7, "carbs_g": 43.1}],
+        "foods": [{"name": "rice", "carbs": 43.1, "grams": 150.0, "carbs_per_100g": 28.7}],
     }
     with TestClient(_make_app(db_path)) as c:
         resp = c.post("/api/v1/meals/", json=payload)
@@ -144,7 +144,7 @@ def test_save_meal_returns_id(db_path: str) -> None:
 def test_list_meals_returns_saved_meal(db_path: str) -> None:
     payload = {
         "total_carbs_g": 55.0,
-        "foods": [{"name": "pasta", "grams": 200.0, "carbs_per_100g": 30.9, "carbs_g": 61.8}],
+        "foods": [{"name": "pasta", "carbs": 61.8, "grams": 200.0, "carbs_per_100g": 30.9}],
     }
     with TestClient(_make_app(db_path)) as c:
         c.post("/api/v1/meals/", json=payload)
@@ -169,7 +169,7 @@ def test_list_meals_excludes_old_entries(db_path: str) -> None:
 def test_foods_json_round_trips_correctly(db_path: str) -> None:
     payload = {
         "total_carbs_g": 43.1,
-        "foods": [{"name": "rice", "grams": 150.0, "carbs_per_100g": 28.7, "carbs_g": 43.1}],
+        "foods": [{"name": "rice", "carbs": 43.1, "grams": 150.0, "carbs_per_100g": 28.7}],
     }
     with TestClient(_make_app(db_path)) as c:
         c.post("/api/v1/meals/", json=payload)
