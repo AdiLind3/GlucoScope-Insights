@@ -17,7 +17,7 @@ export default defineConfig({
             handler: 'NetworkFirst',
             options: {
               cacheName: 'api-cache',
-              networkTimeoutSeconds: 30,
+              networkTimeoutSeconds: 90,
               expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 },
               cacheableResponse: { statuses: [0, 200] },
             },
@@ -35,6 +35,8 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:8000',
         changeOrigin: true,
+        proxyTimeout: 120_000,
+        timeout: 120_000,
       },
     },
   },
@@ -44,6 +46,8 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:8000',
         changeOrigin: true,
+        proxyTimeout: 120_000,
+        timeout: 120_000,
       },
     },
   },

@@ -1,16 +1,31 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import CameraCapture from '@/features/meals/CameraCapture'
 import CarbEditor from '@/features/meals/CarbEditor'
 import { useMealEstimation } from '@/hooks/useMealEstimation'
 import type { FoodItem, MealLogIn } from '@/types/meals'
 import apiClient from '@/api/client'
 
+const ANALYSIS_STEPS = [
+  'Sending photo to AI...',
+  'Identifying foods...',
+  'Calculating carb estimates...',
+]
+
 function AnalysisSkeleton() {
+  const [step, setStep] = useState(0)
+
+  useEffect(() => {
+    const id = setInterval(() => setStep((s) => Math.min(s + 1, ANALYSIS_STEPS.length - 1)), 4_000)
+    return () => clearInterval(id)
+  }, [])
+
   return (
     <div className="space-y-2 mt-2">
+      <p className="text-[10px] text-gray-400 text-center mb-2">{ANALYSIS_STEPS[step]}</p>
       {[1, 2, 3].map((i) => (
         <div key={i} className="h-10 rounded-xl bg-surface-card border border-surface-border animate-pulse" />
       ))}
+      <p className="text-[9px] text-gray-600 text-center">This may take up to 60 seconds</p>
     </div>
   )
 }

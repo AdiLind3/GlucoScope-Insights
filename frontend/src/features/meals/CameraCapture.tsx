@@ -46,11 +46,17 @@ export default function CameraCapture({ onCapture }: Props) {
     const video = videoRef.current
     const canvas = canvasRef.current
     if (!video || !canvas) return
-    canvas.width = video.videoWidth || 640
-    canvas.height = video.videoHeight || 480
+
+    const MAX_PX = 1024
+    const srcW = video.videoWidth || 640
+    const srcH = video.videoHeight || 480
+    const scale = Math.min(1, MAX_PX / Math.max(srcW, srcH))
+    canvas.width = Math.round(srcW * scale)
+    canvas.height = Math.round(srcH * scale)
+
     const ctx = canvas.getContext('2d')
     if (!ctx) return
-    ctx.drawImage(video, 0, 0)
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
     onCapture(canvas.toDataURL('image/jpeg', 0.85))
     streamRef.current?.getTracks().forEach((t) => t.stop())
     streamRef.current = null

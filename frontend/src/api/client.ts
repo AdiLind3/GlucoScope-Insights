@@ -4,7 +4,7 @@ import { useAppStore } from '@/store'
 const client = axios.create({
   baseURL: '/api/v1',
   headers: { 'Content-Type': 'application/json' },
-  timeout: 10_000,
+  timeout: 30_000,
 })
 
 client.interceptors.response.use(
