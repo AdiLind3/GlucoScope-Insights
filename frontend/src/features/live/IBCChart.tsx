@@ -1,4 +1,4 @@
-import { AreaChart, Area, XAxis, YAxis, ResponsiveContainer, ReferenceLine, Tooltip } from 'recharts'
+import { AreaChart, Area, XAxis, YAxis, ResponsiveContainer, ReferenceLine } from 'recharts'
 import type { IOBPoint } from '@/types/live'
 import { format, parseISO } from 'date-fns'
 

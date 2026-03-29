@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
-  ScatterChart, Scatter, ReferenceLine, ResponsiveContainer,
+  ResponsiveContainer,
 } from 'recharts'
 import { useAccuracy } from '@/hooks/useAccuracy'
 import SkeletonCard from '@/shared/SkeletonCard'
-import type { ModelAccuracy, HorizonMetrics } from '@/types/predictions'
+import type { ModelAccuracy } from '@/types/predictions'
 
 const HOURS_OPTIONS = [
   { label: '24h', value: 24 },
@@ -87,28 +87,6 @@ function buildRmseBarData(
   })
 }
 
-function buildClarkeScatter(accuracy: Record<string, ModelAccuracy>) {
-  const points: { x: number; y: number }[] = []
-  for (const model of Object.values(accuracy)) {
-    for (const h of HORIZON_LABELS) {
-      const m = model[h]
-      if (!m) continue
-      const total = Object.values(m.clarke).reduce((s, v) => s + v, 0)
-      if (total === 0) continue
-      // Approximate scatter: project zone counts as synthetic "center" points
-      // Zone A center: (120, 120), B: (80, 100), C: (300, 240), D: (250, 100), E: (50, 250)
-      const zoneCenters: Record<string, [number, number]> = {
-        A: [120, 120], B: [80, 100], C: [300, 240], D: [250, 100], E: [50, 250],
-      }
-      for (const [zone, count] of Object.entries(m.clarke)) {
-        if (count > 0 && zoneCenters[zone]) {
-          points.push({ x: zoneCenters[zone][0], y: zoneCenters[zone][1] })
-        }
-      }
-    }
-  }
-  return points
-}
 
 function SummaryBanner({
   base,
