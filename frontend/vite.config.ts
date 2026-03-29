@@ -30,6 +30,16 @@ export default defineConfig({
     alias: { '@': path.resolve(__dirname, './src') },
   },
   server: {
+    allowedHosts: ['noncortically-uncircuitous-charis.ngrok-free.dev'],
+    proxy: {
+      '/api': {
+        target: 'http://localhost:8000',
+        changeOrigin: true,
+      },
+    },
+  },
+  preview: {
+    allowedHosts: ['noncortically-uncircuitous-charis.ngrok-free.dev'],
     proxy: {
       '/api': {
         target: 'http://localhost:8000',

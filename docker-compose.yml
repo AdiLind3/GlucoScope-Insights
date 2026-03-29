@@ -31,5 +31,15 @@ services:
       - "sqlite_web -H 0.0.0.0 /data/glucovision.db"
     restart: unless-stopped
 
+  ngrok:
+    image: ngrok/ngrok:latest
+    container_name: glucovision-ngrok
+    environment:
+      - NGROK_AUTHTOKEN=${NGROK_AUTHTOKEN}
+    command: http 10.100.102.31:4173
+    ports:
+      - "4040:4040"
+    restart: unless-stopped
+
 volumes:
   redis_data:
