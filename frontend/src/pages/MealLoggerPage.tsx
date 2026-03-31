@@ -52,6 +52,7 @@ export default function MealLoggerPage() {
         total_carbs_g: Math.round(foods.reduce((s, f) => s + f.carbs, 0) * 10) / 10,
         foods,
         photo_data: photo ?? undefined,
+        source: tierUsed ?? 'manual',
       }
       await apiClient.post('/meals/', payload)
       setSaved(true)
@@ -78,8 +79,8 @@ export default function MealLoggerPage() {
         )}
 
         {photo ? (
-          <div className="relative">
-            <img src={photo} alt="Meal capture" className="w-full rounded-2xl" />
+          <div className="relative max-w-sm mx-auto">
+            <img src={photo} alt="Meal capture" className="w-full aspect-[4/3] object-cover rounded-2xl" />
             <button
               onClick={() => { setPhoto(null); setFoods([]) }}
               className="absolute top-2 right-2 bg-black/60 rounded-full px-2 py-1 text-[10px] text-white"

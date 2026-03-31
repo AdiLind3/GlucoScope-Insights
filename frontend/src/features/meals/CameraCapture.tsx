@@ -68,10 +68,10 @@ export default function CameraCapture({ onCapture }: Props) {
   )
 
   return (
-    <div className="space-y-3">
+    <div className="max-w-sm mx-auto space-y-3">
       <video
         ref={videoRef}
-        className={streaming ? 'w-full rounded-2xl' : 'hidden'}
+        className={streaming ? 'w-full aspect-[4/3] object-cover rounded-2xl' : 'hidden'}
         playsInline
         muted
       />
@@ -87,9 +87,9 @@ export default function CameraCapture({ onCapture }: Props) {
       ) : (
         <button
           onClick={startCamera}
-          className="w-full flex items-center justify-center gap-2 py-10 rounded-2xl border border-dashed border-surface-border text-gray-500 hover:text-gray-300 transition-colors"
+          className="w-full flex items-center justify-center gap-2 py-5 rounded-2xl border border-dashed border-surface-border text-gray-500 hover:text-gray-300 transition-colors"
         >
-          <Camera size={24} strokeWidth={1.5} />
+          <Camera size={20} strokeWidth={1.5} />
           <span className="text-sm">Take a photo of your meal</span>
         </button>
       )}
