@@ -36,6 +36,15 @@ class SyncSettings(BaseSettings):
     # Logging
     log_level: str = "INFO"
 
+    # ML models
+    # Path to a locally fine-tuned Gluformer checkpoint directory.
+    # If set and the path exists, the app loads that checkpoint instead of HuggingFace.
+    gluformer_local_path: str | None = None
+
+    gemini_api_key: str | None = None
+    usda_api_key: str | None = None
+    meal_estimation_tier: str = "auto"  # "auto" | "tier1" | "tier2"
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     def log_configured_sources(self) -> None:

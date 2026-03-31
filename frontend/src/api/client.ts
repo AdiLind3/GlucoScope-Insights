@@ -7,14 +7,24 @@ const client = axios.create({
   timeout: 10_000,
 })
 
+let consecutiveNetworkFailures = 0
+const OFFLINE_THRESHOLD = 3
+
 client.interceptors.response.use(
   (response) => {
+    consecutiveNetworkFailures = 0
     useAppStore.getState().setIsOffline(false)
     return response
   },
   (error) => {
     if (!error.response) {
-      useAppStore.getState().setIsOffline(true)
+      consecutiveNetworkFailures++
+      if (consecutiveNetworkFailures >= OFFLINE_THRESHOLD) {
+        useAppStore.getState().setIsOffline(true)
+      }
+    } else {
+      consecutiveNetworkFailures = 0
+      useAppStore.getState().setIsOffline(false)
     }
     return Promise.reject(error)
   }

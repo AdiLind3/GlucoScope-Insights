@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """NightscoutAdapter — pulls CGM, bolus, basal, and profile from Nightscout REST API v1."""
+import asyncio
 import hashlib
 import logging
 import sqlite3
@@ -100,11 +101,11 @@ class NightscoutAdapter(DataSourceAdapter):
                 )
         except (PermissionError, RuntimeError) as exc:
             logger.error("Nightscout sync error: %s", exc)
-            self._update_metadata(db_path, 0, "error", str(exc))
+            await asyncio.to_thread(self._update_metadata, db_path, 0, "error", str(exc))
             return SyncResult(source=self.source_name, status="error", error=str(exc))
         except Exception as exc:
             logger.exception("Nightscout sync unexpected error")
-            self._update_metadata(db_path, 0, "error", str(exc))
+            await asyncio.to_thread(self._update_metadata, db_path, 0, "error", str(exc))
             return SyncResult(source=self.source_name, status="error", error=str(exc))
 
         entries = entries_resp.json() if entries_resp.status_code == 200 else []
@@ -118,19 +119,19 @@ class NightscoutAdapter(DataSourceAdapter):
         )
 
         latest_ts = self._max_cgm_timestamp(entries)
-        cgm_inserted = self._store_cgm(db_path, entries)
-        bolus_inserted = self._store_bolus(db_path, treatments)
-        basal_inserted = self._store_basal(db_path, treatments)
-        carb_only_inserted = self._store_carb_only(db_path, treatments)
-        site_changes_inserted = self._store_site_changes(db_path, treatments)
+        cgm_inserted = await asyncio.to_thread(self._store_cgm, db_path, entries)
+        bolus_inserted = await asyncio.to_thread(self._store_bolus, db_path, treatments)
+        basal_inserted = await asyncio.to_thread(self._store_basal, db_path, treatments)
+        carb_only_inserted = await asyncio.to_thread(self._store_carb_only, db_path, treatments)
+        site_changes_inserted = await asyncio.to_thread(self._store_site_changes, db_path, treatments)
         try:
-            profile_updated = self._store_profile(db_path, profile_data)
+            profile_updated = await asyncio.to_thread(self._store_profile, db_path, profile_data)
         except Exception as exc:
             logger.warning("Profile storage failed: %s", exc)
             profile_updated = False
 
         total = cgm_inserted + bolus_inserted + basal_inserted + carb_only_inserted + site_changes_inserted
-        self._update_metadata(db_path, total, "success", None)
+        await asyncio.to_thread(self._update_metadata, db_path, total, "success", None)
         logger.info(
             "Nightscout sync — entries_fetched: %d, cgm: %d, bolus: %d, basal: %d, carb_only: %d, site_changes: %d, latest_ts: %s",
             len(entries),

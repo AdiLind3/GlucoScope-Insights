@@ -14,7 +14,7 @@ export default function BottomNav() {
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-30 bg-surface-card border-t border-surface-border">
       <div className="flex items-end h-16 px-2">
-        {tabs.map((tab, i) => {
+        {tabs.map((tab) => {
           if (!tab) {
             return (
               <button

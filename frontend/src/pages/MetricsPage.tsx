@@ -9,6 +9,7 @@ const AGPTab = lazy(() => import('@/pages/metrics/AGPTab'))
 const TrendsTab = lazy(() => import('@/pages/metrics/TrendsTab'))
 const VariabilityTab = lazy(() => import('@/pages/metrics/VariabilityTab'))
 const RiskTab = lazy(() => import('@/pages/metrics/RiskTab'))
+const AccuracyTab = lazy(() => import('@/pages/metrics/AccuracyTab'))
 
 const TABS = [
   { id: 'summary',     label: 'Summary',     path: '/metrics/summary'     },
@@ -16,6 +17,7 @@ const TABS = [
   { id: 'trends',      label: 'Trends',      path: '/metrics/trends'      },
   { id: 'variability', label: 'Variability', path: '/metrics/variability' },
   { id: 'risk',        label: 'Risk',        path: '/metrics/risk'        },
+  { id: 'accuracy',    label: 'Accuracy',    path: '/metrics/accuracy'    },
 ]
 
 function PlaceholderTab({ label }: { label: string }) {
@@ -67,21 +69,30 @@ function TabContent({ id, label }: { id: string; label: string }) {
       </Suspense>
     )
   }
+  if (id === 'accuracy') {
+    return (
+      <Suspense fallback={<div className="p-4 space-y-3"><SkeletonCard className="h-10" /><SkeletonCard className="h-48" /></div>}>
+        <AccuracyTab />
+      </Suspense>
+    )
+  }
   return <PlaceholderTab label={label} />
 }
 
 export default function MetricsPage() {
   const navigate = useNavigate()
-  const matchAGP  = useMatch('/metrics/agp')
-  const matchTrends = useMatch('/metrics/trends')
-  const matchVar  = useMatch('/metrics/variability')
-  const matchRisk = useMatch('/metrics/risk')
+  const matchAGP      = useMatch('/metrics/agp')
+  const matchTrends   = useMatch('/metrics/trends')
+  const matchVar      = useMatch('/metrics/variability')
+  const matchRisk     = useMatch('/metrics/risk')
+  const matchAccuracy = useMatch('/metrics/accuracy')
 
   const activeId =
-    matchAGP    ? 'agp'         :
-    matchTrends ? 'trends'      :
-    matchVar    ? 'variability' :
-    matchRisk   ? 'risk'        :
+    matchAGP      ? 'agp'         :
+    matchTrends   ? 'trends'      :
+    matchVar      ? 'variability' :
+    matchRisk     ? 'risk'        :
+    matchAccuracy ? 'accuracy'    :
     'summary'
 
   const activeTab = TABS.find((t) => t.id === activeId) ?? TABS[0]

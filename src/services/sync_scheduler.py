@@ -3,14 +3,26 @@
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from src.config.settings import get_sync_settings
 from src.services.data_source_base import DataSourceAdapter, SyncResult
 
+if TYPE_CHECKING:
+    from src.cache.redis_client import RedisClient
+
 logger = logging.getLogger(__name__)
+
+# Cache keys to invalidate when new CGM data arrives.
+_INVALIDATE_PATTERNS = [
+    "live:*",
+    "metrics:*",
+    "history:*:iob_curve",
+    "history:*:day_detail",
+    "history:*:daily_stats",
+]
 
 
 class SyncScheduler:
@@ -22,17 +34,26 @@ class SyncScheduler:
         nightscout_adapter: Optional[DataSourceAdapter] = None,
         tandem_adapter: Optional[DataSourceAdapter] = None,
         stale_threshold_minutes: int = 15,
+        redis: Optional["RedisClient"] = None,
     ):
         settings = get_sync_settings()
         self._db_path = db_path
         self._ns_adapter = nightscout_adapter
         self._tandem_adapter = tandem_adapter
         self._stale_threshold_minutes = stale_threshold_minutes
+        self._redis = redis
         self._scheduler = AsyncIOScheduler()
 
         # Use intervals from settings
         self.ns_sync_interval = settings.nightscout_sync_interval_minutes
         self.tandem_sync_interval = settings.tandem_sync_interval_minutes
+
+    async def _invalidate_cache(self) -> None:
+        if self._redis is None:
+            return
+        for pattern in _INVALIDATE_PATTERNS:
+            await self._redis.invalidate_pattern(pattern)
+        logger.info("Cache invalidated after sync")
 
     async def _run_sync(self, adapter: DataSourceAdapter) -> None:
         """Run sync for a given adapter and check for data staleness."""
@@ -44,6 +65,8 @@ class SyncScheduler:
                 result.source,
                 result.cgm_count,
             )
+            if result.cgm_count > 0:
+                await self._invalidate_cache()
             if result.latest_reading_ts:
                 ts = result.latest_reading_ts
                 if ts.tzinfo is None:

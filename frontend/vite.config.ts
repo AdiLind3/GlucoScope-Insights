@@ -17,7 +17,7 @@ export default defineConfig({
             handler: 'NetworkFirst',
             options: {
               cacheName: 'api-cache',
-              networkTimeoutSeconds: 30,
+              networkTimeoutSeconds: 3,
               expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 },
               cacheableResponse: { statuses: [0, 200] },
             },
@@ -30,10 +30,24 @@ export default defineConfig({
     alias: { '@': path.resolve(__dirname, './src') },
   },
   server: {
+    allowedHosts: ['noncortically-uncircuitous-charis.ngrok-free.dev'],
     proxy: {
       '/api': {
         target: 'http://localhost:8000',
         changeOrigin: true,
+        proxyTimeout: 120_000,
+        timeout: 120_000,
+      },
+    },
+  },
+  preview: {
+    allowedHosts: ['noncortically-uncircuitous-charis.ngrok-free.dev'],
+    proxy: {
+      '/api': {
+        target: 'http://localhost:8000',
+        changeOrigin: true,
+        proxyTimeout: 120_000,
+        timeout: 120_000,
       },
     },
   },

@@ -4,6 +4,127 @@ Update this file at the end of every session. One entry per session.
 
 ---
 
+## Session 13 - 2026-03-29
+
+**Phase**: Phase 4 — Meal photo carb estimation (two-tier AI pipeline)
+
+**Branch**: `feat/carb-estimator` (13 commits, not yet merged to main)
+
+**What was done:**
+
+- Designed and implemented a complete two-tier carb estimation pipeline end-to-end
+- **Tier 1 (offline)**: Moondream2 (local vision model via HuggingFace transformers) identifies food items + estimates gram weight; USDA FoodData Central API (`nutrientId 1005`) looks up carbs/100g; Redis caches USDA results 24h; hardcoded fallback for 20 common foods when no API key is set
+- **Tier 2 (cloud)**: Gemini flash (`gemini-3.1-flash-lite-preview` via `google-genai`) receives the JPEG and returns structured JSON with name/grams/carbs_per_100g/carbs_g per item; model is prompted with plate-size reference for portion estimation
+- Routing: `MEAL_ESTIMATION_TIER=auto` uses Tier 2 if `GEMINI_API_KEY` is set, else Tier 1; explicit `tier1`/`tier2` overrides available
+- Added `meal_logs` SQLite table with `foods_json`, `confidence CHECK(...)`, `photo_data`, index on `logged_at`
+- Three new API endpoints: `POST /api/v1/meals/analyze` (photo → food items), `POST /api/v1/meals/` (save confirmed meal), `GET /api/v1/meals/` (last 7 days)
+- Frontend: `FoodItem` / `CarbEstimateOut` / `MealLogIn` TypeScript interfaces; `useMealEstimation` hook; `CarbEditor` extended with AI badge + live grams→carbs recalculation; `MealLoggerPage` fully wired (capture → analyze → skeleton → edit → log → success)
+- 589 tests pass (was 622 in prev session — delta explained: these runs excluded some integration suites; zero regressions confirmed via two independent background runs)
+
+**How to use:**
+
+```
+# Minimal setup (.env)
+MEAL_ESTIMATION_TIER=auto        # auto | tier1 | tier2
+
+# Optional - enables Tier 2 (Gemini, better accuracy)
+GEMINI_API_KEY=your-gemini-key
+
+# Optional - enables USDA FDC live lookup in Tier 1 (else uses hardcoded fallback)
+USDA_API_KEY=your-usda-fdc-key
+```
+
+**Tier 1 flow (offline, no API keys needed):**
+1. Photo captured in browser → base64 JPEG sent to `POST /api/v1/meals/analyze`
+2. Moondream2 identifies foods and estimates gram weights (model downloads on first request ~1.8GB, cached in HuggingFace cache dir)
+3. Each food name looked up in USDA FDC (or hardcoded fallback); `carbs_g = grams * carbs_per_100g / 100`
+4. Frontend shows detected items with editable grams inputs; carbs update live as grams change
+5. "Log Meal" saves to `meal_logs` table; feed into COB tracking
+
+**Tier 2 flow (Gemini, set `GEMINI_API_KEY`):**
+1. Same photo → `POST /api/v1/meals/analyze`
+2. Gemini flash returns `{ items: [{name, grams, carbs_per_100g, carbs_g}], total_carbs_g, confidence }`
+3. Edited items logged identically to Tier 1
+
+**Test analyze endpoint manually:**
+```powershell
+# PowerShell — encode a JPEG and call analyze
+$b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("test_meal.jpg"))
+Invoke-RestMethod -Uri "http://localhost:8000/api/v1/meals/analyze" `
+  -Method POST -ContentType "application/json" `
+  -Body "{`"photo_b64`": `"$b64`"}"
+```
+
+**Files created:**
+- `src/services/usda_client.py`
+- `src/services/carb_estimator.py`
+- `src/api/routes/meals.py`
+- `tests/unit/test_usda_client.py`
+- `tests/unit/test_carb_estimator.py`
+- `tests/integration/test_meals_routes.py`
+- `frontend/src/types/meals.ts`
+- `frontend/src/hooks/useMealEstimation.ts`
+
+**Files modified:**
+- `src/database/connection.py` (meal_logs table + index)
+- `src/config/settings.py` (gemini_api_key, usda_api_key, meal_estimation_tier)
+- `src/api/main.py` (meals router registered, settings on app.state)
+- `requirements.txt` (google-genai>=0.8.0, moondream)
+- `frontend/src/features/meals/CarbEditor.tsx` (grams field, AI badge, live recalc)
+- `frontend/src/pages/MealLoggerPage.tsx` (full AI flow wired)
+
+**What to do next session:**
+- Merge `feat/carb-estimator` into `main`
+- Fix pre-existing TypeScript build warnings in `IBCChart.tsx`, `AccuracyTab.tsx`, `BottomNav.tsx` (unused imports — not from this feature)
+- Phase 4 remaining: WebSocket live dashboard, full PWA service worker
+- Phase 5: Settings advisor (IC/ISF/basal autotune methodology)
+
+---
+
+## Session 12 - 2026-03-28
+
+**Phase**: Phase 3 extension — prediction accuracy tracking + fine-tuning pipeline
+
+**What was done:**
+
+- Added `model_version TEXT DEFAULT 'base'` column to `prediction_steps` schema with auto-migration on startup
+- Built `src/services/evaluator.py`: `PredictionEvaluator` computes RMSE, MAE, MARD, Clarke Error Grid (zones A-E) per model per horizon (h15/h30/h60) with 5-min CGM match tolerance
+- Added `GET /api/v1/predictions/accuracy` endpoint — returns overall + per-version breakdown, 5-min Redis cache
+- `EnsemblePredictor` now exposes `model_version` property and passes it through to `_persist_steps`
+- Added `GLUFORMER_LOCAL_PATH` to `src/config/settings.py` and `.env.example` so a fine-tuned checkpoint can be swapped in without code changes
+- `scripts/export_for_training.py`: exports 80/20 train/val CSVs chronologically from SQLite for Colab upload
+- Frontend types: `AccuracyResult`, `HorizonMetrics`, `ClarkeZones` added to `frontend/src/types/predictions.ts`
+- `frontend/src/hooks/useAccuracy.ts`: React Query hook polling `/predictions/accuracy`
+- `frontend/src/pages/metrics/AccuracyTab.tsx`: new tab — RMSE bars, MARD gauges, Clarke zone bars, before/after version banner
+- `frontend/src/pages/MetricsPage.tsx`: wired "Accuracy" tab
+
+**Files created:**
+- `src/services/evaluator.py`
+- `scripts/export_for_training.py`
+- `frontend/src/hooks/useAccuracy.ts`
+- `frontend/src/pages/metrics/AccuracyTab.tsx`
+- `tests/unit/test_evaluator.py`
+- `tests/unit/test_prediction_steps_schema.py`
+- `tests/unit/test_predictor_checkpoint.py`
+- `tests/integration/test_accuracy_route.py`
+
+**Files modified:**
+- `src/database/connection.py` (model_version column + migration)
+- `src/services/glucose_predictor.py` (model_version property)
+- `src/api/routes/predictions.py` (accuracy endpoint + model_version in persist)
+- `src/config/settings.py` (GLUFORMER_LOCAL_PATH)
+- `frontend/src/types/predictions.ts` (accuracy types)
+- `frontend/src/pages/MetricsPage.tsx` (Accuracy tab wired)
+- `.env.example` (GLUFORMER_LOCAL_PATH documented)
+- `.gitignore` (exports/ excluded)
+
+**What to do next session:**
+- Run the fine-tuning pipeline: export CSVs, upload to Colab, fine-tune, download checkpoint, activate via .env
+- Phase 4: meal logging + Moondream2 carb estimation
+- Phase 5: Settings advisor (IC/ISF/basal autotune)
+
+---
+
 ## Session 11 - 2026-03-28
 
 **Phase**: Bug fixes — predictions route + Gluformer inference

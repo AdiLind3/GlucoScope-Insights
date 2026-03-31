@@ -1,4 +1,4 @@
-import { AreaChart, Area, XAxis, YAxis, ResponsiveContainer, ReferenceLine, Tooltip } from 'recharts'
+import { AreaChart, Area, XAxis, YAxis, ResponsiveContainer } from 'recharts'
 import type { IOBPoint } from '@/types/live'
 import { format, parseISO } from 'date-fns'
 
@@ -11,10 +11,13 @@ interface Props {
 }
 
 function buildChartData(iobCurve: IOBPoint[], cobGrams: number) {
+  const initialIob = iobCurve[0]?.iob_units ?? 0
   return iobCurve.map((pt, i) => {
     const elapsed = i * 5
     const cobRemaining = Math.max(0, cobGrams * (1 - elapsed / 180))
-    return { time: pt.timestamp, iob: pt.iob_units, cob: cobRemaining }
+    const iobPct = initialIob > 0 ? (pt.iob_units / initialIob) * 100 : 0
+    const cobPct = cobGrams > 0 ? (cobRemaining / cobGrams) * 100 : 0
+    return { time: pt.timestamp, iob: iobPct, cob: cobPct }
   })
 }
 
@@ -97,13 +100,7 @@ export default function IBCChart({ iob, cob, basalRate, isTempBasal, iobCurve }:
               axisLine={false}
               tickLine={false}
             />
-            <YAxis tick={false} axisLine={false} />
-            <ReferenceLine
-              y={basalRate * 0.5}
-              stroke="#A78BFA"
-              strokeDasharray="4 3"
-              strokeOpacity={0.5}
-            />
+            <YAxis tick={false} axisLine={false} domain={[0, 100]} />
             <Area type="monotone" dataKey="cob" stroke="#FBBF24" strokeWidth={1.5} fill="url(#cobGrad)" />
             <Area type="monotone" dataKey="iob" stroke="#60A5FA" strokeWidth={1.5} fill="url(#iobGrad)" />
           </AreaChart>

@@ -236,7 +236,7 @@ py -3.13 -m venv .venv
 pip install -r requirements-dev.txt
 
 # Run dev server
-uvicorn src.api.main:app --reload --host 0.0.0.0 --port 8000
+uvicorn src.api.main:app --reload --reload-dir src --host 0.0.0.0 --port 8000
 
 # Tests
 pytest tests/ -v --cov=src
