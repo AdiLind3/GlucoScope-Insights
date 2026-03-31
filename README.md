@@ -26,29 +26,35 @@ IOB/COB state, and automated treatment context — all computed locally from you
 
 ### Live Dashboard
 
-> *Screenshot: Live glucose reading with ambient zone glow, trend arrow, and 3-hour prediction overlay*
-
-![Live Dashboard](docs/screenshots/live-dashboard.png)
+![Live Dashboard](docs/screenshots/live-dashboard.jpg)
 
 ### Prediction Accuracy — Before vs. After Fine-Tuning
 
-> *The accuracy tab shows RMSE, MARD, and Clarke Error Grid zones per model version.
-> Fine-tuning Gluformer-tiny on your personal CGM records produces a measurable
-> improvement visible here.*
-
-![Prediction Accuracy](docs/screenshots/accuracy-tab.png)
+![Prediction Accuracy](docs/screenshots/accuracy-tab.jpg)
 
 ### Metrics Summary
 
-> *All clinical metrics in a single view with reference ranges*
-
-![Metrics Summary](docs/screenshots/metrics-summary.png)
+![Metrics Summary](docs/screenshots/metrics-summary.jpg)
 
 ### AGP Chart
 
-> *Ambulatory Glucose Profile — 24-hour percentile bands over 14+ days*
+![AGP Chart](docs/screenshots/agp-chart.jpg)
 
-![AGP Chart](docs/screenshots/agp-chart.png)
+### Risk Chart
+
+![Risk Chart](docs/screenshots/risk-chart.jpg)
+
+### Day-by-Day History
+
+![History Day Detail](docs/screenshots/history-day-detail.jpg)
+
+### Meal Logger
+
+![Meal Logger](docs/screenshots/log-meal.jpg)
+
+### Insights
+
+![Insights](docs/screenshots/insights.jpg)
 
 ---
 
