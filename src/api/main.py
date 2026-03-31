@@ -164,6 +164,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
         nightscout_adapter=ns_adapter,
         tandem_adapter=tandem_adapter,
         stale_threshold_minutes=settings.stale_data_threshold_minutes,
+        redis=redis_client,
     )
     await scheduler.start()
     app.state.scheduler = scheduler
