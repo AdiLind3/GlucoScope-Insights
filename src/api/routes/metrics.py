@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Metrics analytics endpoints — summary, AGP, patterns, daily totals."""
+import asyncio
 import json
 import logging
 import statistics as _stats
@@ -128,8 +129,16 @@ async def get_metrics_summary(request: Request, days: int = 14) -> dict:
 async def _compute_summary(db_path: Path, days: int) -> dict:
     end = datetime.now(timezone.utc).replace(tzinfo=None)
     start = end - timedelta(days=days)
-
     timestamped = await _fetch_cgm(db_path, start, end)
+    return await asyncio.to_thread(_compute_summary_cpu, timestamped, days, start, end)
+
+
+def _compute_summary_cpu(
+    timestamped: list[tuple[float, datetime]],
+    days: int,
+    start: datetime,
+    end: datetime,
+) -> dict:
     readings = [bg for bg, _ in timestamped]
 
     if not readings:
@@ -234,10 +243,22 @@ async def get_agp(request: Request, days: int = 14) -> list:
     start = end - timedelta(days=days)
 
     timestamped = await _fetch_cgm(request.app.state.db_path, start, end)
-    slots = compute_agp(timestamped)
+    slots = await asyncio.to_thread(compute_agp, timestamped)
     result = [asdict(s) for s in slots]
     await redis.set(cache_key, json.dumps(result), ttl=TTL_HISTORY)
     return result
+
+
+def _detect_patterns(
+    timestamped: list[tuple[float, datetime]],
+    boluses: list[tuple[datetime, float]],
+    days: int,
+) -> tuple:
+    return (
+        detect_dawn_phenomenon(timestamped, boluses),
+        detect_nocturnal_hypo(timestamped, window_days=days),
+        detect_unannounced_meals(timestamped, boluses, isf=50.0, ic_ratio=10.0),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -261,9 +282,9 @@ async def get_patterns(request: Request, days: int = 30) -> dict:
     timestamped = await _fetch_cgm(db_path, start, end)
     boluses = await _fetch_boluses(db_path, start, end)
 
-    dawn = detect_dawn_phenomenon(timestamped, boluses)
-    nocturnal = detect_nocturnal_hypo(timestamped, window_days=days)
-    unannounced = detect_unannounced_meals(timestamped, boluses, isf=50.0, ic_ratio=10.0)
+    dawn, nocturnal, unannounced = await asyncio.to_thread(
+        _detect_patterns, timestamped, boluses, days
+    )
 
     result = {
         "dawn_phenomenon": asdict(dawn),
