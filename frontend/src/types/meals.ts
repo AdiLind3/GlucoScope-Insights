@@ -23,4 +23,6 @@ export interface MealLogIn {
   foods: FoodItem[]
   notes?: string
   photo_data?: string
+  source?: string
+  confidence?: string
 }

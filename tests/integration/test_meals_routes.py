@@ -175,3 +175,39 @@ def test_foods_json_round_trips_correctly(db_path: str) -> None:
         c.post("/api/v1/meals/", json=payload)
         resp = c.get("/api/v1/meals/")
     assert resp.json()[0]["foods"][0]["name"] == "rice"
+
+
+def test_save_meal_with_ai_source_persists_source(db_path: str) -> None:
+    payload = {
+        "total_carbs_g": 43.1,
+        "foods": [{"name": "rice", "carbs": 43.1}],
+        "source": "tier2_gemini",
+    }
+    with TestClient(_make_app(db_path)) as c:
+        c.post("/api/v1/meals/", json=payload)
+        resp = c.get("/api/v1/meals/")
+    assert resp.json()[0]["source"] == "tier2_gemini"
+
+
+def test_save_meal_defaults_to_manual_source(db_path: str) -> None:
+    payload = {
+        "total_carbs_g": 20.0,
+        "foods": [{"name": "apple", "carbs": 20.0}],
+    }
+    with TestClient(_make_app(db_path)) as c:
+        c.post("/api/v1/meals/", json=payload)
+        resp = c.get("/api/v1/meals/")
+    assert resp.json()[0]["source"] == "manual"
+
+
+def test_save_meal_with_confidence_persists_confidence(db_path: str) -> None:
+    payload = {
+        "total_carbs_g": 43.1,
+        "foods": [{"name": "rice", "carbs": 43.1}],
+        "source": "tier2_gemini",
+        "confidence": "high",
+    }
+    with TestClient(_make_app(db_path)) as c:
+        c.post("/api/v1/meals/", json=payload)
+        resp = c.get("/api/v1/meals/")
+    assert resp.json()[0]["confidence"] == "high"

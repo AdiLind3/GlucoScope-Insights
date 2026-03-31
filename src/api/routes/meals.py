@@ -49,6 +49,8 @@ class MealLogIn(BaseModel):
     foods: list[MealFood]
     notes: str | None = None
     photo_data: str | None = None
+    source: str = "manual"
+    confidence: str | None = None
 
 
 class MealLogOut(BaseModel):
@@ -95,7 +97,7 @@ async def save_meal_log(request: Request, body: MealLogIn) -> MealLogOut:
         cur = await db.execute(
             "INSERT INTO meal_logs (logged_at, total_carbs_g, source, confidence, foods_json, photo_data, notes) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (logged_at, body.total_carbs_g, "manual", None, foods_json, body.photo_data, body.notes),
+            (logged_at, body.total_carbs_g, body.source, body.confidence, foods_json, body.photo_data, body.notes),
         )
         row_id = cur.lastrowid
     logger.info("Saved meal log id=%s total_carbs=%.1fg", row_id, body.total_carbs_g)
@@ -103,8 +105,8 @@ async def save_meal_log(request: Request, body: MealLogIn) -> MealLogOut:
         id=row_id,
         logged_at=logged_at,
         total_carbs_g=body.total_carbs_g,
-        source="manual",
-        confidence=None,
+        source=body.source,
+        confidence=body.confidence,
         foods=body.foods,
         notes=body.notes,
     )
