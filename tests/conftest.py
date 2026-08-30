@@ -188,51 +188,73 @@ EXPECTED_NS_SITE_CHANGE_COUNT = 1  # only "Site Change" maps to a site_changes e
 # 2020-01-01T01:00:00 UTC = 378550800
 # ---------------------------------------------------------------------------
 
+class _Raw:
+    def __init__(self, ts: int) -> None:
+        self.timestampRaw = ts
+        self.seqNum = ts
+
+
 class _TandemCgmEvent:
-    """Mock of LidCgmDataG7 — identified by hasattr(e, 'currentglucosedisplayvalue')."""
-    def __init__(self, glucose: int, egv_ts: int) -> None:
-        self.currentglucosedisplayvalue = glucose
-        self.egvTimestamp = egv_ts
+    """Mock of LidCgmDataG7 (tconnectsync >= 3.0)."""
+    NAME = "LID_CGM_DATA_G7"
+
+    def __init__(self, glucose: int, egv_ts: int, status: int = 0) -> None:
+        self.currentGlucoseDisplayValue = glucose
+        self.egvTimeStamp = egv_ts
+        self.glucoseValueStatusRaw = status
+        self.raw = _Raw(egv_ts)
 
 
-class _BolusRequestOptions:
-    """Mock of tconnectsync bolusRequestOptions sub-object."""
-    def __init__(self, carbs: float) -> None:
-        self.carbInput = carbs
+class _TandemBolusCompleted:
+    """Mock of LidBolusCompleted (tconnectsync >= 3.0)."""
+    NAME = "LID_BOLUS_COMPLETED"
+
+    def __init__(self, bolus_id: int, delivered_u: float, ts: int, status: int = 3) -> None:
+        self.bolusId = bolus_id
+        self.insulinDelivered = delivered_u
+        self.completionStatusRaw = status
+        self.raw = _Raw(ts)
 
 
-class _TandemBolusEvent:
-    """Mock of LidBolusDelivery — identified by hasattr(e, 'deliveredTotal')."""
-    class _Raw:
-        def __init__(self, ts: int) -> None:
-            self.timestampRaw = ts
+class _TandemBolusRequestedMsg1:
+    """Mock of LidBolusRequestedMsg1 — carbs + BG for a bolusId."""
+    NAME = "LID_BOLUS_REQUESTED_MSG1"
 
-    def __init__(
-        self, delivered_milliU: int, correction_milliU: int, ts: int, carbs_g: float | None = None
-    ) -> None:
-        self.deliveredTotal = delivered_milliU
-        self.correction = correction_milliU
-        self.raw = self._Raw(ts)
-        if carbs_g is not None:
-            self.bolusRequestOptions = _BolusRequestOptions(carbs=carbs_g)
+    def __init__(self, bolus_id: int, carb_amount: float = 0.0, bg: int = 0) -> None:
+        self.bolusId = bolus_id
+        self.carbAmount = carb_amount
+        self.bg = bg
+        self.raw = _Raw(0)
+
+
+class _TandemBolusRequestedMsg3:
+    """Mock of LidBolusRequestedMsg3 — food/correction unit split for a bolusId."""
+    NAME = "LID_BOLUS_REQUESTED_MSG3"
+
+    def __init__(self, bolus_id: int, food: float, correction: float) -> None:
+        self.bolusId = bolus_id
+        self.foodBolusSize = food
+        self.correctionBolusSize = correction
+        self.raw = _Raw(0)
 
 
 class _TandemBasalEvent:
-    """Mock of LidBasalRateChange — identified by hasattr(e, 'commandedbasalrate')."""
-    class _Raw:
-        def __init__(self, ts: int) -> None:
-            self.timestampRaw = ts
+    """Mock of LidBasalRateChange (tconnectsync >= 3.0)."""
+    NAME = "LID_BASAL_RATE_CHANGE"
 
     def __init__(self, commanded: float, base: float, ts: int) -> None:
-        self.commandedbasalrate = commanded
-        self.basebasalrate = base
-        self.raw = self._Raw(ts)
+        self.commandedBasalRate = commanded
+        self.baseBasalRate = base
+        self.raw = _Raw(ts)
 
 
+# Tandem epoch is 2008-01-01, so raw 378576000s -> 2019-12-30T16:00:00 UTC.
 TANDEM_PUMP_EVENTS = [
-    _TandemCgmEvent(glucose=142, egv_ts=378576000),   # 2020-01-01T08:00:00Z
-    _TandemCgmEvent(glucose=155, egv_ts=378576300),   # 2020-01-01T08:05:00Z
-    _TandemBolusEvent(delivered_milliU=3500, correction_milliU=0, ts=378576300, carbs_g=45.0),
+    _TandemCgmEvent(glucose=142, egv_ts=378576000),
+    _TandemCgmEvent(glucose=155, egv_ts=378576300),
+    _TandemBolusCompleted(bolus_id=1, delivered_u=3.5, ts=378576300),
+    _TandemBolusRequestedMsg1(bolus_id=1, carb_amount=45.0, bg=120),
+    _TandemBolusRequestedMsg3(bolus_id=1, food=3.0, correction=0.5),
     _TandemBasalEvent(commanded=0.85, base=0.85, ts=378547200),  # scheduled
     _TandemBasalEvent(commanded=0.50, base=0.85, ts=378550800),  # temp
 ]

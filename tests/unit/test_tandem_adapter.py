@@ -100,8 +100,16 @@ class TestTandemAdapterImportError:
 class TestTandemAdapterSync:
     def _make_mock_api(self, pump_events=None):
         mock_api = MagicMock()
-        mock_api.pump_event_metadata = MagicMock(
-            return_value=[{"tconnectDeviceId": "test-device-01"}]
+        mock_api.get_pumper = MagicMock(
+            return_value={
+                "pumps": [
+                    {
+                        "assignmentId": "test-device-01",
+                        "serialNumber": "1234567",
+                        "maxDateOfEvents": "2026-01-01T00:00:00",
+                    }
+                ]
+            }
         )
         mock_api.pump_events = MagicMock(
             return_value=pump_events if pump_events is not None else TANDEM_PUMP_EVENTS
@@ -174,7 +182,9 @@ class TestTandemAdapterSync:
         self, adapter, db
     ) -> None:
         """If basal fetch raises, CGM and bolus still stored; status=partial."""
-        events_no_basal = [e for e in TANDEM_PUMP_EVENTS if not hasattr(e, "commandedbasalrate")]
+        events_no_basal = [
+            e for e in TANDEM_PUMP_EVENTS if getattr(e, "NAME", "") != "LID_BASAL_RATE_CHANGE"
+        ]
         mock_api = self._make_mock_api(pump_events=events_no_basal)
         with patch.object(adapter, "_get_api", return_value=mock_api):
             with patch.object(
@@ -230,19 +240,34 @@ class TestTandemAdapterSync:
             carbs = conn.execute("SELECT carbs_g FROM bolus_events LIMIT 1").fetchone()[0]
         assert carbs == 45.0
 
-    def test_extract_carbs_returns_none_when_no_attribute(self, adapter) -> None:
-        from src.services.adapters.tandem_adapter import TandemAdapter
-        from tests.conftest import _TandemBolusEvent
+    @pytest.mark.asyncio
+    async def test_bolus_food_correction_split_from_msg3(self, adapter, db) -> None:
+        mock_api = self._make_mock_api()
+        with patch.object(adapter, "_get_api", return_value=mock_api):
+            await adapter.sync(db_path=db)
+        with sqlite3.connect(db) as conn:
+            correction = conn.execute(
+                "SELECT insulin_correction FROM bolus_events LIMIT 1"
+            ).fetchone()[0]
+        assert correction == 0.5
 
-        event = _TandemBolusEvent(delivered_milliU=1000, correction_milliU=0, ts=378576300)
-        assert TandemAdapter._extract_carbs(event) is None
+    def test_extract_carbs_returns_none_when_no_msg1(self, adapter) -> None:
+        from src.services.adapters.tandem_adapter import TandemAdapter
+
+        assert TandemAdapter._extract_carbs(None) is None
+
+    def test_extract_carbs_returns_none_when_zero(self, adapter) -> None:
+        from src.services.adapters.tandem_adapter import TandemAdapter
+        from tests.conftest import _TandemBolusRequestedMsg1
+
+        assert TandemAdapter._extract_carbs(_TandemBolusRequestedMsg1(bolus_id=1)) is None
 
     def test_extract_carbs_returns_value_when_present(self, adapter) -> None:
         from src.services.adapters.tandem_adapter import TandemAdapter
-        from tests.conftest import _TandemBolusEvent
+        from tests.conftest import _TandemBolusRequestedMsg1
 
-        event = _TandemBolusEvent(delivered_milliU=1000, correction_milliU=0, ts=378576300, carbs_g=30.0)
-        assert TandemAdapter._extract_carbs(event) == 30.0
+        msg1 = _TandemBolusRequestedMsg1(bolus_id=1, carb_amount=30.0)
+        assert TandemAdapter._extract_carbs(msg1) == 30.0
 
     @pytest.mark.asyncio
     async def test_sync_latest_reading_ts_is_none(self, adapter, db) -> None:
@@ -280,7 +305,9 @@ class TestTandemTimestampFormat:
         from unittest.mock import MagicMock
 
         mock_api = MagicMock()
-        mock_api.pump_event_metadata.return_value = [{"tconnectDeviceId": "test-device-01"}]
+        mock_api.get_pumper.return_value = {
+            "pumps": [{"assignmentId": "test-device-01", "maxDateOfEvents": "2026-01-01T00:00:00"}]
+        }
         mock_api.pump_events.return_value = TANDEM_PUMP_EVENTS
         with patch.object(adapter, "_get_api", return_value=mock_api):
             result = await adapter.sync(db_path=db)
@@ -309,12 +336,12 @@ class TestTandemAdapterValidation:
     def test_normalize_bolus_skips_future_timestamp(self) -> None:
         from datetime import datetime, timedelta, timezone
         from src.services.adapters.tandem_adapter import TandemAdapter, _TANDEM_EPOCH
-        from tests.conftest import _TandemBolusEvent
+        from tests.conftest import _TandemBolusCompleted
 
         # Calculate raw_seconds that will produce a timestamp 1 year in the future
         far_future_local = datetime.now(timezone.utc) + timedelta(days=365)
         far_future_seconds = int((far_future_local.replace(tzinfo=None) - _TANDEM_EPOCH).total_seconds())
-        event = _TandemBolusEvent(delivered_milliU=3500, correction_milliU=0, ts=far_future_seconds)
+        event = _TandemBolusCompleted(bolus_id=1, delivered_u=3.5, ts=far_future_seconds)
         adapter = TandemAdapter(email="x@x.com", password="p", timezone="UTC")
         rows = adapter._normalize_bolus([event])
         assert rows == []
@@ -328,3 +355,72 @@ class TestTandemAdapterValidation:
         raw = int((local_dt - _TANDEM_EPOCH).total_seconds())
         result = TandemAdapter._tandem_ts(raw, "Asia/Jerusalem")
         assert result == "2020-07-01T05:00:00"
+
+
+class TestTandemDeviceSelection:
+    def test_device_id_picks_pump_with_latest_events(self) -> None:
+        from src.services.adapters.tandem_adapter import TandemAdapter
+
+        api = MagicMock()
+        api.get_pumper.return_value = {
+            "pumps": [
+                {"assignmentId": "old", "maxDateOfEvents": "2025-01-01T00:00:00"},
+                {"assignmentId": "new", "maxDateOfEvents": "2026-08-01T00:00:00"},
+            ]
+        }
+        assert TandemAdapter._device_id(api) == "new"
+
+    def test_device_id_raises_when_no_pumps(self) -> None:
+        from src.services.adapters.tandem_adapter import TandemAdapter
+
+        api = MagicMock()
+        api.get_pumper.return_value = {"pumps": []}
+        with pytest.raises(RuntimeError):
+            TandemAdapter._device_id(api)
+
+
+class TestTandemCgmNormalization:
+    """_normalize_cgm is used by the historical backfill, not by sync()."""
+
+    def test_normalize_cgm_extracts_reading(self) -> None:
+        from src.services.adapters.tandem_adapter import TandemAdapter
+        from tests.conftest import _TandemCgmEvent
+
+        adapter = TandemAdapter(email="x@x.com", password="p", timezone="UTC")
+        rows = adapter._normalize_cgm([_TandemCgmEvent(glucose=142, egv_ts=378576000)])
+        assert rows == [("2019-12-30T16:00:00", 142.0)]
+
+    def test_normalize_cgm_skips_sentinel_status(self) -> None:
+        from src.services.adapters.tandem_adapter import TandemAdapter
+        from tests.conftest import _TandemCgmEvent
+
+        adapter = TandemAdapter(email="x@x.com", password="p", timezone="UTC")
+        rows = adapter._normalize_cgm([_TandemCgmEvent(glucose=0, egv_ts=378576000, status=1)])
+        assert rows == []
+
+    def test_normalize_cgm_skips_out_of_range_value(self) -> None:
+        from src.services.adapters.tandem_adapter import TandemAdapter
+        from tests.conftest import _TandemCgmEvent
+
+        adapter = TandemAdapter(email="x@x.com", password="p", timezone="UTC")
+        rows = adapter._normalize_cgm([_TandemCgmEvent(glucose=12, egv_ts=378576000)])
+        assert rows == []
+
+    def test_insert_cgm_writes_row(self, temp_db_path: Path) -> None:
+        from src.database.connection import init_db
+        from src.services.adapters.tandem_adapter import TandemAdapter
+
+        init_db(temp_db_path)
+        adapter = TandemAdapter(email="x@x.com", password="p", timezone="UTC")
+        inserted = adapter._insert_cgm(temp_db_path, [("2020-01-01T08:00:00", 142.0)])
+        assert inserted == 1
+
+    def test_insert_cgm_skips_near_duplicate(self, temp_db_path: Path) -> None:
+        from src.database.connection import init_db
+        from src.services.adapters.tandem_adapter import TandemAdapter
+
+        init_db(temp_db_path)
+        adapter = TandemAdapter(email="x@x.com", password="p", timezone="UTC")
+        adapter._insert_cgm(temp_db_path, [("2020-01-01T08:00:00", 142.0)])
+        inserted = adapter._insert_cgm(temp_db_path, [("2020-01-01T08:00:30", 150.0)])
+        assert inserted == 0

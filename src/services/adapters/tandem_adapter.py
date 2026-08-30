@@ -1,19 +1,30 @@
 # -*- coding: utf-8 -*-
-"""TandemAdapter — syncs data from Tandem Source via tconnectsync.
+"""TandemAdapter — syncs data from Tandem Source via tconnectsync (>= 3.0).
 
 Requires: pip install tconnectsync setuptools==68.0.0
   - tconnectsync uses TandemSourceApi with PKCE OIDC against tdcservices.tandemdiabetes.com
   - setuptools==68.0.0 is required because tconnectsync imports pkg_resources at load time
   - Region must be "EU" for Israel/Europe/Middle East, "US" for Americas
 
+tconnectsync 3.x changed the pump-logs API and event schema:
+  - the device id is get_pumper()["pumps"][].assignmentId (was pump_event_metadata())
+  - event fields are camelCase (commandedBasalRate, currentGlucoseDisplayValue, ...)
+  - bolus detail is split across LidBolusCompleted + LidBolusRequestedMsg1/Msg3,
+    correlated by bolusId
+
 There is no httpx fallback: Tandem Source uses a full PKCE OIDC flow that cannot
 be replicated without tconnectsync. If tconnectsync is absent, sync returns an error.
+
+sync() stores bolus + basal only. CGM is deliberately skipped at runtime because
+Nightscout is the authoritative CGM source; the CGM normaliser here exists for the
+historical backfill script (backfill_pump_45d.py).
 """
 import asyncio
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from src.database.connection import get_connection
@@ -26,9 +37,17 @@ _SYNC_DAYS_DEFAULT = 1
 # Tandem device timestamps count seconds from this epoch (naive — device stores local time)
 _TANDEM_EPOCH = datetime(2008, 1, 1)
 
+# CGM sentinel handling mirrors Tandem Source's CgmBuilder.determineGlucoseValue.
+_CGM_LIMIT_LOW = 40
+_CGM_LIMIT_HIGH = 400
+
 _TCONNECTSYNC_INSTALL_HINT = (
     "tconnectsync not installed. Run: pip install tconnectsync setuptools==68.0.0"
 )
+
+
+def _event_name(e: Any) -> str:
+    return getattr(e, "NAME", "") or ""
 
 
 class TandemAdapter(DataSourceAdapter):
@@ -46,10 +65,29 @@ class TandemAdapter(DataSourceAdapter):
         return bool(self._email and self._password)
 
     def _get_api(self):
-        """Return an authenticated TandemSourceApi instance. Raises ImportError if tconnectsync is absent."""
+        """Return an authenticated TandemSourceApi. Raises ImportError if tconnectsync is absent."""
         from tconnectsync.api.tandemsource import TandemSourceApi  # type: ignore[import]
 
         return TandemSourceApi(self._email, self._password, region=self._region)
+
+    @staticmethod
+    def _device_id(api: Any) -> str:
+        """Return the assignmentId of the pump with the most recent events.
+
+        tconnectsync 3.x lists pumps via get_pumper()["pumps"]; assignmentId (a UUID)
+        is the id the pump-logs endpoint expects.
+        """
+        pumps = api.get_pumper().get("pumps", [])
+        if not pumps:
+            raise RuntimeError("No pumps found on this Tandem Source account")
+        with_events = [p for p in pumps if p.get("maxDateOfEvents")]
+        chosen = max(with_events or pumps, key=lambda p: p.get("maxDateOfEvents") or "")
+        logger.info(
+            "Tandem pump serial=%s lastEvent=%s",
+            chosen.get("serialNumber"),
+            chosen.get("maxDateOfEvents"),
+        )
+        return chosen["assignmentId"]
 
     async def test_connection(self) -> bool:
         try:
@@ -62,16 +100,16 @@ class TandemAdapter(DataSourceAdapter):
             logger.exception("Tandem connection test failed")
             return False
 
-    def _fetch_events(self, start_date: str, end_date: str) -> list:
-        """Authenticate and fetch pump events synchronously (runs in executor)."""
-        api = self._get_api()
-        device_id = api.pump_event_metadata()[0]["tconnectDeviceId"]
+    def _fetch_events(self, start_date: str, end_date: str, api: Any | None = None) -> list:
+        """Authenticate (unless an api is supplied) and fetch pump events (runs in executor)."""
+        api = api or self._get_api()
+        device_id = self._device_id(api)
         return list(api.pump_events(device_id, min_date=start_date, max_date=end_date))
 
     async def sync(self, db_path: Path, since: datetime | None = None) -> SyncResult:
-        start_date = (since or datetime.now(timezone.utc) - timedelta(days=_SYNC_DAYS_DEFAULT)).strftime(
-            "%Y-%m-%d"
-        )
+        start_date = (
+            since or datetime.now(timezone.utc) - timedelta(days=_SYNC_DAYS_DEFAULT)
+        ).strftime("%Y-%m-%d")
         end_date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
         try:
@@ -125,56 +163,143 @@ class TandemAdapter(DataSourceAdapter):
         utc_dt = local_aware.astimezone(timezone.utc)
         return utc_dt.strftime("%Y-%m-%dT%H:%M:%S")
 
+    # -- CGM ---------------------------------------------------------------
+
+    def _normalize_cgm(self, events: list) -> list[tuple[str, float]]:
+        """Extract (utc_ts, mg_dl) from LidCgmData* events.
+
+        Not used by sync() — Nightscout owns CGM at runtime — but the backfill
+        script pulls historical CGM directly from the pump through here.
+        """
+        rows: list[tuple[str, float]] = []
+        for e in events:
+            value = getattr(e, "currentGlucoseDisplayValue", None)
+            egv_ts = getattr(e, "egvTimeStamp", None)
+            if value is None or egv_ts is None:
+                continue
+            if getattr(e, "glucoseValueStatusRaw", 0) != 0:
+                continue  # special high/low/"do not show" — skip sentinel readings
+            if not (_CGM_LIMIT_LOW <= value <= _CGM_LIMIT_HIGH):
+                continue
+            # egvTimeStamp is the reading time (more reliable than event-store time on backfills)
+            ts = self._tandem_ts(int(egv_ts), self._timezone)
+            try:
+                self._validate_ts(ts)
+            except ValueError:
+                logger.warning("Skipping future-dated CGM reading: %s", ts)
+                continue
+            rows.append((ts, float(value)))
+        return rows
+
+    def _insert_cgm(self, db_path: Path, rows: list[tuple[str, float]]) -> int:
+        """Insert CGM rows, skipping any within 60s of an existing reading (source-agnostic)."""
+        if not rows:
+            return 0
+        inserted = 0
+        with get_connection(db_path) as conn:
+            for ts, glucose in rows:
+                hit = conn.execute(
+                    "SELECT 1 FROM cgm_readings "
+                    "WHERE ABS(strftime('%s', timestamp) - strftime('%s', ?)) < 60",
+                    (ts,),
+                ).fetchone()
+                if hit:
+                    continue
+                cur = conn.execute(
+                    "INSERT OR IGNORE INTO cgm_readings (timestamp, glucose_mg_dl, source) "
+                    "VALUES (?, ?, ?)",
+                    (ts, glucose, self.source_name),
+                )
+                inserted += cur.rowcount
+        return inserted
+
+    # -- Bolus ------------------------------------------------------------
+
     @staticmethod
-    def _extract_carbs(e) -> float | None:
-        """Safely probe tconnectsync event attributes for carb input."""
-        opts = getattr(e, "bolusRequestOptions", None)
-        if opts is None:
+    def _extract_carbs(msg1: Any | None) -> float | None:
+        """Carb grams from a correlated LidBolusRequestedMsg1, or None if absent/zero."""
+        if msg1 is None:
             return None
-        for attr in ("carbInput", "carbGrams", "carbs"):
-            val = getattr(opts, attr, None)
-            if val is not None:
-                try:
-                    carbs = float(val)
-                    return carbs if carbs > 0 else None
-                except (ValueError, TypeError):
-                    pass
-        return None
+        carbs = getattr(msg1, "carbAmount", None)
+        try:
+            carbs = float(carbs)
+        except (TypeError, ValueError):
+            return None
+        return carbs if carbs > 0 else None
 
     def _normalize_bolus(self, events: list) -> list[tuple]:
-        """Extract bolus deliveries from LidBolusDelivery events (skip zero-delivery)."""
-        rows = []
+        """One row per completed LidBolusCompleted, enriched from its request messages.
+
+        Bolus detail is spread across events sharing a bolusId:
+          LidBolusCompleted     -> delivered units, completion status, timestamp
+          LidBolusRequestedMsg1 -> carb grams, BG at bolus
+          LidBolusRequestedMsg3 -> food / correction unit split
+        """
+        by_id: dict[int, dict[str, Any]] = {}
         for e in events:
-            if not hasattr(e, "deliveredTotal"):
+            bolus_id = getattr(e, "bolusId", None)
+            name = _event_name(e)
+            if bolus_id is None or name not in (
+                "LID_BOLUS_COMPLETED",
+                "LID_BOLUS_REQUESTED_MSG1",
+                "LID_BOLUS_REQUESTED_MSG3",
+            ):
                 continue
-            if not e.deliveredTotal:
-                continue  # cancelled or not-yet-delivered bolus
-            ts = self._tandem_ts(e.raw.timestampRaw, self._timezone)
+            by_id.setdefault(bolus_id, {})[name] = e
+
+        rows = []
+        for parts in by_id.values():
+            completed = parts.get("LID_BOLUS_COMPLETED")
+            if completed is None or getattr(completed, "completionStatusRaw", None) != 3:
+                continue
+            ts = self._tandem_ts(completed.raw.timestampRaw, self._timezone)
             try:
                 self._validate_ts(ts)
             except ValueError:
                 logger.warning("Skipping bolus event with future timestamp: %s", ts)
                 continue
-            insulin = e.deliveredTotal / 1000.0
-            correction = (e.correction or 0) / 1000.0
-            food = max(insulin - correction, 0.0)
-            carbs = self._extract_carbs(e)
-            rows.append((ts, "Bolus", "Standard", None, insulin, food, correction, "Completed", carbs, self.source_name))
+
+            insulin = float(getattr(completed, "insulinDelivered", 0.0) or 0.0)
+            if insulin <= 0:
+                continue
+
+            msg1 = parts.get("LID_BOLUS_REQUESTED_MSG1")
+            msg3 = parts.get("LID_BOLUS_REQUESTED_MSG3")
+            food = getattr(msg3, "foodBolusSize", None)
+            correction = getattr(msg3, "correctionBolusSize", None)
+            if correction is None:
+                correction = 0.0
+            if food is None:
+                food = max(insulin - float(correction), 0.0)
+            bg = getattr(msg1, "bg", None)
+            glucose = float(bg) if bg and bg > 0 else None
+
+            rows.append((
+                ts, "Bolus", "Standard", glucose,
+                round(insulin, 3), round(float(food), 3), round(float(correction), 3),
+                "Completed", self._extract_carbs(msg1), self.source_name,
+            ))
         return rows
+
+    # -- Basal ----------------------------------------------------------
 
     def _normalize_basal(self, events: list) -> list[tuple]:
         """Extract basal rate changes from LidBasalRateChange events."""
         rows = []
         skipped = 0
         for e in events:
-            if not hasattr(e, "commandedbasalrate"):
+            if _event_name(e) != "LID_BASAL_RATE_CHANGE" and not hasattr(e, "commandedBasalRate"):
                 continue
             try:
                 ts = self._tandem_ts(e.raw.timestampRaw, self._timezone)
                 self._validate_ts(ts)
-                rate = e.commandedbasalrate
-                base = getattr(e, "basebasalrate", None)
-                basal_type = "scheduled" if base is not None and abs(rate - base) < 0.001 else "temp"
+                rate = float(e.commandedBasalRate)
+                base = getattr(e, "baseBasalRate", None)
+                basal_type = (
+                    "scheduled"
+                    if base is not None and abs(rate - float(base)) < 0.001
+                    else "temp"
+                )
                 rows.append((ts, rate, None, basal_type, self.source_name))
             except Exception as exc:
                 skipped += 1
