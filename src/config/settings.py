@@ -42,6 +42,7 @@ class SyncSettings(BaseSettings):
     gluformer_local_path: str | None = None
 
     gemini_api_key: str | None = None
+    gemini_model: str = "gemini-3.7-flash"
     usda_api_key: str | None = None
     meal_estimation_tier: str = "auto"  # "auto" | "tier1" | "tier2"
 

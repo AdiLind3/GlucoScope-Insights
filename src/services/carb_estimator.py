@@ -22,7 +22,7 @@ _MOONDREAM_PROMPT = (
     "Use this format exactly, one item per line: foodname: Xg"
 )
 
-_GEMINI_MODEL = "gemini-3-flash-preview"
+_GEMINI_MODEL = "gemini-3.7-flash"
 
 _GEMINI_PROMPT = (
     "Identify each food item in this meal photo. Use the plate as a ~10 inch (25 cm) "
@@ -142,17 +142,17 @@ def _normalize_image(image_bytes: bytes) -> bytes:
     return result
 
 
-def _call_gemini(api_key: str, image_bytes: bytes) -> dict:
+def _call_gemini(api_key: str, image_bytes: bytes, model: str = _GEMINI_MODEL) -> dict:
     """Run synchronous Gemini API call. Intended for asyncio.to_thread."""
     from google import genai
     from google.genai import types
 
     logger.info("Normalizing image for Gemini...")
     clean_bytes = _normalize_image(image_bytes)
-    logger.info("Calling Gemini model %s (%.0f KB image)...", _GEMINI_MODEL, len(clean_bytes) / 1024)
+    logger.info("Calling Gemini model %s (%.0f KB image)...", model, len(clean_bytes) / 1024)
     client = genai.Client(api_key=api_key)
     response = client.models.generate_content(
-        model=_GEMINI_MODEL,
+        model=model,
         contents=[
             types.Part.from_bytes(data=clean_bytes, mime_type="image/jpeg"),
             types.Part.from_text(text=_GEMINI_PROMPT),
@@ -176,9 +176,11 @@ def _call_gemini(api_key: str, image_bytes: bytes) -> dict:
         raise
 
 
-async def estimate_tier2(image_bytes: bytes, api_key: str) -> CarbEstimateResult:
+async def estimate_tier2(
+    image_bytes: bytes, api_key: str, model: str = _GEMINI_MODEL
+) -> CarbEstimateResult:
     try:
-        data = await asyncio.to_thread(_call_gemini, api_key, image_bytes)
+        data = await asyncio.to_thread(_call_gemini, api_key, image_bytes, model)
     except Exception as exc:
         logger.error("Gemini estimation failed: %s", exc)
         raise
@@ -200,6 +202,7 @@ async def estimate(image_bytes: bytes, redis: Any, settings: Any) -> CarbEstimat
         raise ValueError("gemini_api_key is required for tier2 estimation")
     if tier == "tier2" or (tier == "auto" and gemini_key):
         logger.info("Using Tier 2 (Gemini) for carb estimation")
-        return await estimate_tier2(image_bytes, gemini_key)
+        model = getattr(settings, "gemini_model", None) or _GEMINI_MODEL
+        return await estimate_tier2(image_bytes, gemini_key, model)
     logger.info("Using Tier 1 (Moondream2 + USDA) for carb estimation")
     return await estimate_tier1(image_bytes, redis, settings.usda_api_key)

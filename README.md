@@ -164,6 +164,7 @@ MEAL_ESTIMATION_TIER=auto        # auto | tier1 | tier2
 # auto: uses tier2 if GEMINI_API_KEY is set, otherwise falls back to tier1
 
 GEMINI_API_KEY=your-gemini-key   # enables tier2
+GEMINI_MODEL=gemini-3.7-flash    # tier2 vision model (default)
 USDA_API_KEY=your-usda-fdc-key   # improves tier1 lookup accuracy (free at fdc.nal.usda.gov)
 ```
 
@@ -232,6 +233,7 @@ Optional:
 
 ```env
 GEMINI_API_KEY=your-gemini-api-key
+GEMINI_MODEL=gemini-3.7-flash                     # tier2 vision model (default)
 USDA_API_KEY=your-usda-fdc-api-key
 GLUFORMER_LOCAL_PATH=models/gluformer-finetuned   # fine-tuned checkpoint
 ```
