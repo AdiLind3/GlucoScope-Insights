@@ -36,7 +36,9 @@ services:
     container_name: glucovision-ngrok
     environment:
       - NGROK_AUTHTOKEN=${NGROK_AUTHTOKEN}
-    command: http 10.100.102.31:4173
+    command: http host.docker.internal:4173
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "4040:4040"
     restart: unless-stopped
