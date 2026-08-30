@@ -4,6 +4,69 @@ Update this file at the end of every session. One entry per session.
 
 ---
 
+## Session 15 - 2026-08-30
+
+**Phase**: Historical backfill (45 days) + tconnectsync 3.x adapter repair
+
+**Branch**: `feat/carb-estimator`
+
+**What was done:**
+
+- Repaired `TandemAdapter` for tconnectsync 3.0.1 (Tandem retired the old reportsfacade
+  API on 2026-06-30): device id now resolved via `get_pumper()["pumps"][].assignmentId`;
+  bolus parsing rebuilt around `LidBolusCompleted` + `LidBolusRequestedMsg1/Msg3` correlated
+  by `bolusId`; basal/CGM fields updated to camelCase. Added `_normalize_cgm` / `_insert_cgm`
+  (used by backfill only — Nightscout still owns CGM at runtime).
+- Rewrote the tandem conftest fixtures + tests to the new event shapes (40 tandem tests,
+  591 unit tests green).
+- `backfill_pump_45d.py`: day-by-day pump backfill (CGM + bolus + basal) straight from
+  Tandem Source. Ran it for the last 45 days: CGM +12,084, bolus +510, basal +6,311.
+  Every day 2026-07-17..08-30 now holds a full ~288-reading CGM trace.
+- `backfill_predictions.py`: trains the Ridge+RF + Gluformer ensemble on all CGM and
+  slides a window over a date range, writing `ensemble` / `ridge_rf` / `gluformer` steps to
+  `prediction_steps` with the real `model_version` (finetuned-v1). Ran for 45 days:
+  12,776 CGM points -> ~460k step rows.
+- Persistence: SQLite (`glucovision.db`) survives restarts on its own; after a backfill,
+  flush Redis (`docker exec glucovision-redis redis-cli FLUSHALL`) so the API re-reads
+  SQLite instead of serving stale cached windows.
+
+**Files created:** `backfill_pump_45d.py`
+
+**Files modified:** `src/services/adapters/tandem_adapter.py`, `tests/conftest.py`,
+`tests/unit/test_tandem_adapter.py`, `backfill_predictions.py`
+
+**Next session:** consider wiring `backfill_pump_45d` behind a `/sync/backfill` endpoint;
+decide whether Tandem CGM should feed runtime sync or stay Nightscout-only.
+
+---
+
+## Session 14 - 2026-08-30
+
+**Phase**: Environment bring-up on a new machine + Gemini model bump (interview-demo prep)
+
+**Branch**: `feat/carb-estimator`
+
+**What was done:**
+
+- Verified full stack on a freshly imported checkout: `.venv` (Python 3.13.15) intact, `pip check` clean, 625 tests pass / 2 skipped
+- Backend boots and all key endpoints return 200 with live data (Nightscout sync active, glucose age ~6 min; Gluformer-tiny already cached)
+- Frontend `npm run build` succeeds (Vite 8, PWA precache 41 entries); `node_modules` present
+- Redis reachable on localhost:6379
+- Bumped Gemini carb-estimator model to `gemini-3.7-flash` and made it configurable via `GEMINI_MODEL` env / `SyncSettings.gemini_model` (was hardcoded `gemini-3-flash-preview`)
+- Threaded `model` param through `estimate_tier2` / `_call_gemini`
+
+**Files modified:**
+
+- `src/config/settings.py` (added `gemini_model`)
+- `src/services/carb_estimator.py` (configurable model)
+- `.env`, `.env.example`, `README.md` (GEMINI_MODEL)
+
+**Known issue for the demo:** ports 8000 and 6379 are held by another project's Docker stack (`session-analyzer-*`). Backend must run on 8000 (frontend proxy is hardcoded). Stop that stack before the demo: `docker stop session-analyzer-api-gateway session-analyzer-redis` (or `docker compose down` in that project).
+
+**Next session:** swap in the new Gemini API key in `.env`; run one live meal-photo analyze against `gemini-3.7-flash` to confirm the response parses.
+
+---
+
 ## Session 13 - 2026-03-29
 
 **Phase**: Phase 4 — Meal photo carb estimation (two-tier AI pipeline)
