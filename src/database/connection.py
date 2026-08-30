@@ -241,7 +241,8 @@ def init_db(db_path: str | Path = DEFAULT_DB_PATH) -> None:
 @contextmanager
 def get_connection(db_path: Path = DEFAULT_DB_PATH) -> Generator[sqlite3.Connection, None, None]:
     """Yield a committed sqlite3 connection; roll back on exception."""
-    conn = sqlite3.connect(db_path)
+    conn = sqlite3.connect(db_path, timeout=30)
+    conn.execute("PRAGMA journal_mode=WAL")
     try:
         yield conn
         conn.commit()
