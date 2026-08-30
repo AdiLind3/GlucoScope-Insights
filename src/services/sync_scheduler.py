@@ -22,6 +22,7 @@ _INVALIDATE_PATTERNS = [
     "history:*:iob_curve",
     "history:*:day_detail",
     "history:*:daily_stats",
+    "predictions:accuracy:*",
 ]
 
 

@@ -11,7 +11,9 @@ from fastapi.responses import JSONResponse
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
-from src.config.constants import TTL_PREDICTIONS
+from src.config.constants import TTL_HISTORY, TTL_PREDICTIONS
+
+TTL_PREDICTIONS_ACCURACY = TTL_HISTORY  # 24 hours — expensive to compute, changes at most once per day
 from src.services.evaluator import PredictionEvaluator
 
 logger = logging.getLogger(__name__)
@@ -192,7 +194,7 @@ async def get_prediction_accuracy(request: Request, hours: int = 168) -> JSONRes
     payload["evaluated_at"] = datetime.now(timezone.utc).isoformat() + "Z"
     payload["hours_window"] = hours
 
-    await redis.set(cache_key, json.dumps(payload), ttl=300)
+    await redis.set(cache_key, json.dumps(payload), ttl=TTL_PREDICTIONS_ACCURACY)
     logger.debug(
         "Accuracy evaluated: %d models in overall, %d versions in by_version",
         len(payload.get("overall", {})),
