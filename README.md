@@ -176,6 +176,16 @@ USDA_API_KEY=your-usda-fdc-key   # improves tier1 lookup accuracy (free at fdc.n
 - **Time picker** — 3h / 6h / 12h / 24h trace window
 - **Sync button** — one-tap sync with live spinner and toast
 
+### MCP Server (Claude Integration)
+
+A local MCP server wraps the backend's REST API as tools so a Claude session
+can answer free-form questions about your glucose data — "what's my sugar
+right now", "how was my time-in-range this month", "did I have a dawn
+phenomenon this week" — using the exact same synced Nightscout/Tandem data
+and computed metrics as the dashboard. See [`mcp_server/README.md`](mcp_server/README.md)
+for setup (local stdio, plus notes on pointing it at a backend hosted on
+Azure once local works).
+
 ### History & Metrics Pages
 
 - **Day detail view** — four synchronized panels: glucose dots + bolus markers, carbs bars,
