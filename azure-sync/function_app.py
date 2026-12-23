@@ -9,6 +9,10 @@ app = func.FunctionApp()
 
 logger = logging.getLogger(__name__)
 
+# The pump can reach Tandem days late (110h seen). Events older than the window are lost;
+# already uploaded ones are skipped by tconnectsync.
+DEFAULT_HOURS_BACK = 168
+
 
 @app.timer_trigger(
     schedule="0 */15 * * * *",
@@ -26,7 +30,7 @@ def tsconnect(timer: func.TimerRequest) -> None:
         logger.error("Missing required environment variables: %s — aborting sync", missing)
         return
 
-    hours_back = int(os.environ.get("SYNC_HOURS_BACK", "6"))
+    hours_back = int(os.environ.get("SYNC_HOURS_BACK", str(DEFAULT_HOURS_BACK)))
     time_end = datetime.datetime.now(datetime.timezone.utc)
     time_start = time_end - datetime.timedelta(hours=hours_back)
 
@@ -79,3 +83,15 @@ def tsconnect(timer: func.TimerRequest) -> None:
             time_end.isoformat(),
         )
         raise
+
+
+@app.timer_trigger(
+    schedule="0 5 * * * *",
+    arg_name="timer",
+    run_on_startup=False,
+    use_monitor=False,
+)
+def check_pump_data(timer: func.TimerRequest) -> None:
+    from freshness import report_freshness
+
+    report_freshness()

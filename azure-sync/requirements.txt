@@ -2,5 +2,5 @@
 # Python 3.11 (Azure Functions v4 max supported version)
 
 azure-functions
-tconnectsync==3.0.1  # 3.0.0+ required: Tandem broke reportsfacade API 2026-06-30 (jwoglom/tconnectsync#146)
+tconnectsync==3.0.4  # Tandem renamed eventIds to eventCodes (tconnectsync#163); older versions get HTTP 400
 setuptools==68.0.0

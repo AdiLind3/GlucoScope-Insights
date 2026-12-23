@@ -66,5 +66,5 @@ setuptools==68.0.0           # required by tconnectsync (pkg_resources)
 # Azure
 azure-functions 
 
-tconnectsync
+tconnectsync==3.0.4          # keep in step with azure-sync/requirements.txt
 azure-storage-blob
