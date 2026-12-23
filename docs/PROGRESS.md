@@ -4,6 +4,35 @@ Update this file at the end of every session. One entry per session.
 
 ---
 
+## Session 16 - 2026-12-22
+
+**Phase**: Azure Tandem -> Nightscout sync outage: fixed, deployed, monitored
+
+**What was done:**
+
+- Pump data stopped reaching Nightscout on 2026-12-01 17:26 UTC. Reproduced locally:
+  tconnectsync 3.0.1 gets HTTP 400 (`eventIds` was renamed to `eventCodes`), 3.0.4 works.
+  Azure logs confirm it: 14,155 failures with this error since 2026-12-01 17:45 UTC.
+- Pinned `tconnectsync==3.0.4` in both requirements files.
+- Found a second bug: pump uploads can reach Tandem days late, so the 6h lookback lost data
+  (gaps of up to 110h since September). Default lookback is now 168h.
+- `azure-sync/backfill.py` now diffs by pump event id, so it can fill gaps mid-range; added
+  `--dry-run`. Uploaded 11,918 missing events for 2026-08-30..12-22; re-check found 0 missing.
+- `check_pump_data` (hourly) logs `PUMP_DATA_FRESH` while the newest pump event is under 3 days
+  old. An Azure alert emails when that marker is absent for 6h, which also covers a dead app.
+- Deployed to `glucovision-tsconnect` (Flex Consumption, Python 3.13) from Cloud Shell with
+  `az functionapp deployment source config-zip --build-remote true`; `SYNC_HOURS_BACK=168`.
+
+**Files created:** `tests/unit/test_azure_sync.py`, `azure-sync/freshness.py`
+
+**Files modified:** `azure-sync/backfill.py`, `azure-sync/function_app.py`,
+`azure-sync/requirements.txt`, `requirements.txt`
+
+**Next session:** a pin cannot prevent Tandem server changes, so on an alert
+check for a newer tconnectsync release first.
+
+---
+
 ## Session 15 - 2026-08-30
 
 **Phase**: Historical backfill (45 days) + tconnectsync 3.x adapter repair
